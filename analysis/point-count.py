@@ -44,7 +44,7 @@ def fit(lba, radius, weight):
 def main():
     files = {
         "BD-RE 43614 60/6": ROOT / "examples/verbatim-43614-points.csv",
-        "BD-R 64099 120/6": ROOT / "examples/verbatim-64099-bdr-120x6-points.csv",
+        "BD-R 64099 120/6": ROOT / "examples/verbatim-43614-discB-120x6-points.csv",
     }
     rng = np.random.default_rng(12345)
     report = {}

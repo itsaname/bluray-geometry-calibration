@@ -16,11 +16,14 @@ Validated against community photo-calibrated presets on the same drive:
 | disc | this tool (inner / outer, mm) | reference preset (mm) | error | rms |
 |---|---|---|---|---|
 | Verbatim BD-RE 43614 | 23.9885 / 58.0040 | 23.9872 / 57.9888 | +0.001 / +0.015 | 0.021 |
-| Verbatim BD-R 64099 | 24.0044 / 58.0086 | 23.9870 / 57.9880 | +0.017 / +0.021 | 0.023 |
+| Verbatim BD-RE 43614 (disc B, 60 点) | 24.0044 / 58.0086 | 23.9872 / 57.9888 | +0.017 / +0.020 | 0.023 |
+| Verbatim BD-RE 43614 (disc B, 120 点) | 23.9931 / 57.9956 | 23.9872 / 57.9888 | +0.006 / +0.007 | 0.018 |
+| Verbatim BD-RE 43614 (disc B, 128 点) | 23.9925 / 57.9934 | 23.9872 / 57.9888 | +0.005 / +0.005 | 0.017 |
 
 > **Status: experimental.** Windows only (SPTI, .NET 8), single-layer 25 GB BD-R/BD-RE.
-> Verified on one drive (HL-DT-ST BD-RE WH16NS40). DVD/CD are out of scope. Read the limits
-> section before using it on production media.
+> Validated on two Verbatim BD-RE 43614 discs with one drive (HL-DT-ST BD-RE WH16NS40);
+> BD-R has not been validated. DVD/CD are out of scope. Read the limits section before using
+> it on production media.
 
 At a glance:
 
@@ -119,29 +122,24 @@ whole disc. An optional cubic-pitch model (`--cubic`) is available, but see the 
 Reference: the community photo-calibrated preset for the Verbatim BD-RE 43614
 (`inner 23.987216 mm`, `outer 57.988779 mm`; MID `CMCMAG-CN2`).
 
-| Configuration | inner (mm) | outer (mm) | inner error | outer error | RMS (mm) |
+All rows below are the same **Verbatim BD-RE 43614** model, measured on two physical discs
+with the current code. The reference is the community photo preset (23.987216 / 57.988779 mm).
+
+| Disc / configuration | inner (mm) | outer (mm) | inner error | outer error | RMS (mm) |
 |---|---|---|---|---|---|
-| **60 targets / 6 angles, 59 accepted** | **23.9885** | **58.0040** | **+0.001** | **+0.015** | 0.021 |
+| A, 60 targets / 6 angles, 59 accepted | 23.9885 | 58.0040 | +0.001 | +0.015 | 0.021 |
+| B, 60 targets / 6 angles, 58 accepted | 24.0044 | 58.0086 | +0.017 | +0.020 | 0.023 |
+| B, 120 targets / 6 angles, 118 accepted | 23.9931 | 57.9956 | +0.006 | +0.007 | 0.018 |
+| B, 128 targets / 8 angles, 128 accepted | 23.9925 | 57.9934 | +0.005 | +0.005 | 0.017 |
 
-This is the only BD-RE configuration measured with the current code; it is reproducible from the
-committed CSV (`bluray-geometry-calibration fit --csv examples/verbatim-43614-points.csv`).
-Earlier tables quoted a "parent implementation" with 60/120/128 points; those runs predate the
-1/N-turn angular-sampling fix and must not be used for point-count conclusions.
+The 16 um inner-radius difference between discs A and B at 60/6 is larger than either standard
+error: this is the session/disc systematic that more points cannot remove. On disc B, going from
+60 to 120/128 points reduced the endpoint error from ~17/20 um to ~5/6 um; the statistical
+standard error falls as 1/sqrt(N) (see `analysis/point-count.json`), but the remaining few-um
+bias is common-mode.
 
-### BD-R cross-check
-
-Same drive, Verbatim BD-R 64099, full-disc burn; reference preset
-`bd-r-verbatim-64099` is 23.987042 / 57.987960 mm:
-
-| Configuration | inner (mm) | outer (mm) | inner error | outer error | RMS (mm) |
-|---|---|---|---|---|---|
-| 12 targets / 4 angles (quick) | 24.0010 | 58.0121 | +0.014 | +0.024 | 0.020 |
-| 60 targets / 6 angles, 58 accepted | 24.0044 | 58.0086 | +0.017 | +0.021 | 0.023 |
-| **120 targets / 6 angles, 118 accepted** | **23.9931** | **57.9956** | **+0.006** | **+0.008** | 0.018 |
-
-With the corrected angular sampling, 120 points did **not** shift the inner radius; on BD-R it
-improved both endpoints and the residual. The earlier "+0.03…0.04 mm point-count shift" is
-withdrawn. Angles beyond six were not re-tested; 128/8 is still pending.
+The earlier "BD-R 64099" labels were a misidentification: that disc is a BD-RE 43614. All BD-R
+claims are withdrawn until a real BD-R is measured.
 
 ## Alternative methods
 
@@ -222,7 +220,7 @@ disc is rejected. The tool never writes to the disc.
   `p(r)` with a standard-error band. It is the honest replacement for the cubic model: it can
   detect percent-level steps without claiming unidentifiable coefficients. On the committed
   data it reduces residual RMS from 0.0212 to 0.0176 mm (BD-RE) and 0.0181 to 0.0148 mm
-  (BD-R 120 points), while the fitted pitch stays flat at 0.3201/0.3200 um.
+  (disc B, 120 points), while the fitted pitch stays flat at 0.3201/0.3200 um.
 - **Cubic pitch** coefficients are not identifiable at this noise level. With ~0.02 mm point
   scatter the fitted standard error is SE(c1) ≈ 0.06, SE(c2) ≈ 0.13, SE(c3) ≈ 0.09; a 3-sigma
   detection of 1e-5 would need nanometre-level points or ~1e10 samples. The data only bound
@@ -234,8 +232,8 @@ disc is rejected. The tool never writes to the disc.
   model is really needed.
 - **Single-layer 25 GB only.** `DiscProfile.BluRay` accepts 11,000,000–12,219,392 sectors
   (32-aligned); anything else is rejected rather than silently mis-scaled.
-- **BD-R** was verified on a full-disc Verbatim 64099 burn (errors +0.017 / +0.021 mm);
-  write-once media still needs an already-burned disc to measure.
+- **BD-R** has not been validated; the earlier 64099 run was actually a BD-RE 43614 disc.
+  Write-once media still needs an already-burned disc to measure.
 - Reads request one sector. `CompletionBit` models the end of the containing 32-sector cluster,
   so differences between probes are exact, but absolute sector offsets are not used.
 - The method needs a drive whose completion timestamp is stable to a few microseconds; some

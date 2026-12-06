@@ -1,0 +1,25 @@
+{
+  "vendor": "HL-DT-ST",
+  "product": "BD-RE  WH16NS40",
+  "revision": "1.01",
+  "serial": "",
+  "totalSectors": 12219392,
+  "supportsFua": true,
+  "currentProfile": 0,
+  "structures": [
+    {
+      "name": "configuration",
+      "length": 472,
+      "sha256": "b91933b48a22cc50298a8f094141d045132f3149137c45c57378f2e916815d00",
+      "headHex": "000001D8000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "name": "mode-sense-3F",
+      "length": 4096,
+      "sha256": "ce20840b79dfe5af6a92c8e3af58a5b0f0d8454bc9dcc0742282fa6361ccb192",
+      "headHex": "010A000000000000010A002000000000000000000532010408000000000000000020009600000000000000000000000000000000000000000000000000000000"
+    }
+  ],
+  "smartSupported": false,
+  "smartStatus": "status=0x02 (bridge/firmware may block ATA passthrough)"
+}
