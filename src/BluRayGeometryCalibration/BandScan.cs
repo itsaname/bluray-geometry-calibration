@@ -25,7 +25,7 @@ public static class BandScan
     public static Result Run(ITimedReadDrive drive, DiscProfile profile,
         int bands = 20, int lengthSectors = 100_000, int chunk = 32,
         double startFraction = 0.02, double endFraction = 0.92,
-        int speedKbps = 0, string label = "", Action<string>? log = null,
+        int speedKbps = 0, string label = "", int gapMs = 0, Action<string>? log = null,
         CancellationToken cancel = default)
     {
         ArgumentNullException.ThrowIfNull(drive);
@@ -47,8 +47,8 @@ public static class BandScan
             end = end / 32 * 32;
             if (end <= start + (uint)chunk * 4) continue;
 
-            var periodStart = MeasurePeriod(drive, start, 48, cancel);
-            var periodEnd = MeasurePeriod(drive, end - 64, 48, cancel);
+            var periodStart = MeasurePeriod(drive, profile, start, 48, cancel);
+            var periodEnd = MeasurePeriod(drive, profile, end - 64, 48, cancel);
             if (periodStart is null || periodEnd is null)
             {
                 log?.Invoke($"band {b}: period unavailable, skipped");
@@ -71,10 +71,25 @@ public static class BandScan
                 log?.Invoke($"band {b}: only {times.Count} chunks, skipped");
                 continue;
             }
-            double tau = (times[^1] - times[0]) / (times.Count - 1);
-            double elapsed = times[^1] - times[0] + tau;
-            double measuredTurns = elapsed / period;
-            double measuredRadius = chunkBits * bit * period / (2 * Math.PI * tau);
+            double meanTau = (times[^1] - times[0]) / (times.Count - 1);
+            // A READ command has a rotational latency of several turns on this drive, so the
+            // elapsed time is not the winding. Unwrap the phase increment of each consecutive
+            // pair instead: dt/T = k + dtheta, with k chosen from the nominal angle.
+            double measuredTurns = 0, radiusSum = 0;
+            int intervals = 0;
+            for (int i = 1; i < times.Count; i++)
+            {
+                double raw = (times[i] - times[i - 1]) / period;
+                double midFrac = (start + (uint)((i - 0.5) * chunk)) / total;
+                double nominalRadius = Math.Sqrt(24.0 * 24.0 + (58.0 * 58.0 - 24.0 * 24.0) * midFrac);
+                double expected = chunkBits * bit / (2 * Math.PI * nominalRadius);
+                double dtheta = raw - Math.Round(raw - expected);
+                if (dtheta <= 0) dtheta += 1;
+                measuredTurns += dtheta;
+                radiusSum += chunkBits * bit / (2 * Math.PI * dtheta);
+                intervals++;
+            }
+            double measuredRadius = radiusSum / intervals;
             double modelTurns = 0;
             double modelRadiusSum = 0;
             for (int i = 0; i < times.Count; i++)
@@ -87,7 +102,7 @@ public static class BandScan
             double modelRadius = modelRadiusSum / times.Count;
             double residual = measuredTurns - modelTurns;
             results.Add(new Band(start, end, times.Count, tStart / 1e6, tEnd / 1e6, drift,
-                tau / 1e6, measuredTurns, modelTurns, residual, measuredRadius, modelRadius));
+                meanTau / 1e6, measuredTurns, modelTurns, residual, measuredRadius, modelRadius));
             log?.Invoke(string.Create(CultureInfo.InvariantCulture,
                 $"band {b}: winding={measuredTurns:F4} model={modelTurns:F4} residual={residual:F4} turns " +
                 $"r={measuredRadius:F4}/{modelRadius:F4} mm drift={drift:F2}%"));
@@ -100,18 +115,29 @@ public static class BandScan
         return new Result(label, speedKbps, total, results, meanResidual, maxResidual, meanDelta, maxDelta);
     }
 
-    private static PhaseMath.PeriodFit? MeasurePeriod(ITimedReadDrive drive, uint lba, int count,
-        CancellationToken cancel)
+    private static PhaseMath.PeriodFit? MeasurePeriod(ITimedReadDrive drive, DiscProfile profile,
+        uint lba, int count, CancellationToken cancel)
     {
+        uint second = lba + profile.AlignSectors;
+        double fraction = lba / (double)profile.TotalSectors;
+        double radius = Math.Sqrt(24.0 * 24.0 + (58.0 * 58.0 - 24.0 * 24.0) * fraction);
+        double expectedTheta = profile.AlignSectors * profile.SectorBits * profile.BitMm / radius;
         var times = new List<double>(count);
+        var diffs = new List<double>(count);
         for (int i = 0; i < count; i++)
         {
             cancel.ThrowIfCancellationRequested();
-            Thread.Sleep(Random.Shared.Next(0, 12));
-            if (drive.TryRead(lba, out double ns, out _)) times.Add(ns);
+            Thread.Sleep(Random.Shared.Next(0, 10));
+            if (!drive.TryRead(lba, out double first, out _)) continue;
+            Thread.Sleep(Random.Shared.Next(0, 6));
+            if (!drive.TryRead(second, out double next, out _)) continue;
+            times.Add(first);
+            diffs.Add(next - first);
         }
         if (times.Count < count * 2 / 3) return null;
         var fit = PhaseMath.EstimatePeriod(times, 2e6, 120e6);
-        return fit.Coherence < 0.90 || !double.IsFinite(fit.PeriodNs) ? null : fit;
+        if (fit.Coherence < 0.90 || !double.IsFinite(fit.PeriodNs)) return null;
+        double chosen = SlopeCalibration.ChoosePeriod(fit.PeriodNs, fit.Coherence, times, diffs, expectedTheta);
+        return new PhaseMath.PeriodFit(chosen, fit.Coherence);
     }
 }

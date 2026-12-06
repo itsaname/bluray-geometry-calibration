@@ -139,6 +139,13 @@ public sealed class SptiDrive : ITimedReadDrive, IDisposable
         return Send(handle, cdb, 10, buffer, true, out completionNs, out status);
     }
 
+    private static byte[] PadCdb(byte[] cdb)
+    {
+        var padded = new byte[16];
+        Array.Copy(cdb, padded, Math.Min(cdb.Length, 16));
+        return padded;
+    }
+
     private static bool Send(SafeFileHandle handle, byte[] cdb, int cdbLength, byte[] data,
         bool dataIn, out double completionNs, out byte status)
     {
@@ -159,7 +166,7 @@ public sealed class SptiDrive : ITimedReadDrive, IDisposable
                 TimeOutValue = 30,
                 DataBuffer = pinned.AddrOfPinnedObject(),
                 SenseInfoOffset = (uint)structSize,
-                Cdb = cdb,
+                Cdb = PadCdb(cdb),
             };
             IntPtr pointer = pinnedBuffer.AddrOfPinnedObject();
             Marshal.StructureToPtr(spt, pointer, false);

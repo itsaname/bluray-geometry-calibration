@@ -294,7 +294,7 @@ internal static class Program
     private static int Band(string[] args)
     {
         string? drive = null, json = null, csv = null, label = "";
-        int bands = 20, length = 100_000, chunk = 32, speed = 0;
+        int bands = 20, length = 100_000, chunk = 32, speed = 0, gapMs = 0;
         double start = 0.02, end = 0.92;
         for (int i = 0; i < args.Length; i++)
         {
@@ -307,6 +307,7 @@ internal static class Program
                 case "--start-frac" when i + 1 < args.Length: start = double.Parse(args[++i]); break;
                 case "--end-frac" when i + 1 < args.Length: end = double.Parse(args[++i]); break;
                 case "--speed" when i + 1 < args.Length: speed = int.Parse(args[++i]); break;
+                case "--gap-ms" when i + 1 < args.Length: gapMs = int.Parse(args[++i]); break;
                 case "--label" when i + 1 < args.Length: label = args[++i]; break;
                 case "--json" when i + 1 < args.Length: json = args[++i]; break;
                 case "--csv" when i + 1 < args.Length: csv = args[++i]; break;
@@ -318,7 +319,7 @@ internal static class Program
         if (speed > 0 && !reader.SetSpeed((ushort)speed))
             Console.Error.WriteLine($"warning: SET CD SPEED {speed} kB/s failed (status {reader.LastStatus})");
         var profile = DiscProfile.BluRay(reader.Capacity);
-        var result = BandScan.Run(reader, profile, bands, length, chunk, start, end, speed, label,
+        var result = BandScan.Run(reader, profile, bands, length, chunk, start, end, speed, label, gapMs,
             line => Console.WriteLine("  " + line));
         Console.WriteLine($"bands={result.Bands.Count} meanResidual={result.MeanResidualTurns:F4} turns " +
                           $"maxAbs={result.MaxAbsResidualTurns:F4} meanRadiusDelta={result.MeanRadiusDeltaMm:F4} mm " +
