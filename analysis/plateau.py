@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 REF = (23.987216, 57.988779)
 CASES = [
     ("43614 A 60/6", "examples/verbatim-43614.json", 60, 6),
+    ("43614 B 60/6", "examples/verbatim-43614-discB-60x6.json", 60, 6),
     ("43614 B 60/12", "examples/verbatim-43614-discB-60x12.json", 60, 12),
     ("43614 B 120/6", "examples/verbatim-43614-discB-120x6.json", 120, 6),
     ("43614 B 128/8", "examples/verbatim-43614-discB-128x8.json", 128, 8),

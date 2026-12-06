@@ -16,6 +16,7 @@ Validated against community photo-calibrated presets on the same drive:
 | disc | this tool (inner / outer, mm) | reference preset (mm) | error | rms |
 |---|---|---|---|---|
 | Verbatim BD-RE 43614, disc A, 60/6 | 23.9885 / 58.0040 | 23.9872 / 57.9888 | +0.001 / +0.015 | 0.021 |
+| Verbatim BD-RE 43614, disc B, 60/6 | 23.9885 / 57.9993 | 23.9872 / 57.9888 | +0.001 / +0.011 | 0.023 |
 | Verbatim BD-RE 43614, disc B, 60/12 | 23.9940 / 57.9954 | 23.9872 / 57.9888 | +0.007 / +0.007 | 0.015 |
 | Verbatim BD-RE 43614, disc B, 120/6 | 23.9931 / 57.9956 | 23.9872 / 57.9888 | +0.006 / +0.007 | 0.018 |
 | Verbatim BD-RE 43614, disc B, 128/8 | 23.9925 / 57.9934 | 23.9872 / 57.9888 | +0.005 / +0.005 | 0.017 |
@@ -131,6 +132,7 @@ supplementary write-once check (reference 23.987042 / 57.987960 mm).
 | Disc / configuration | inner (mm) | outer (mm) | inner error | outer error | RMS (mm) |
 |---|---|---|---|---|---|
 | A, 60 targets / 6 angles, 59 accepted | 23.9885 | 58.0040 | +0.001 | +0.015 | 0.021 |
+| B, 60 targets / 6 angles, 59 accepted | 23.9885 | 57.9993 | +0.001 | +0.011 | 0.023 |
 | B, 60 targets / 12 angles, 58 accepted | 23.9940 | 57.9954 | +0.007 | +0.007 | 0.015 |
 | B, 120 targets / 6 angles, 118 accepted | 23.9931 | 57.9956 | +0.006 | +0.007 | 0.018 |
 | B, 128 targets / 8 angles, 128 accepted | 23.9925 | 57.9934 | +0.005 | +0.005 | 0.017 |
@@ -162,8 +164,9 @@ analyze band-a.json band-b.json 2x.json 4x.json --json summary.json
 ```
 
 - `band` reads contiguous bands and reports **absolute winding (turns)**, not just radius; that is
-  the quantity a burn actually needs. Short bands (~4k sectors) reach ~0.3 turns; 50k-sector
-  bands still suffer period drift and read failures. Experimental. See [docs/ALT_METHODS.md](docs/ALT_METHODS.md).
+  the quantity a burn actually needs. Short bands (~4k sectors) reach ~0.3 turns; 50k-sector bands
+  improve to 0.4-1.4 turns with a local T(lba) interpolation but still miss the 0.1-turn target.
+  Experimental. See [docs/ALT_METHODS.md](docs/ALT_METHODS.md).
 - `--speed` / `compare` separate completion-latency bias from geometry.
 - `info` dumps INQUIRY, GET CONFIGURATION, READ DISC STRUCTURE, MODE SENSE and an ATA SMART attempt;
   most of it is media identity, not radii.

@@ -60,10 +60,20 @@ public static class BandScan
 
             var buffer = new byte[chunk * 2048];
             var times = new List<double>(1024);
+            int failures = 0;
             for (uint lba = start; lba + (uint)chunk <= end; lba += (uint)chunk)
             {
                 cancel.ThrowIfCancellationRequested();
-                if (!drive.TryReadBlocks(lba, (ushort)chunk, buffer, out double ns)) break;
+                bool ok = false;
+                double ns = 0;
+                for (int attempt = 0; attempt < 2 && !ok; attempt++)
+                    ok = drive.TryReadBlocks(lba, (ushort)chunk, buffer, out ns);
+                if (!ok)
+                {
+                    failures++;
+                    if (failures > 4) break;
+                    continue;
+                }
                 times.Add(ns);
             }
             if (times.Count < 8)
@@ -79,7 +89,10 @@ public static class BandScan
             int intervals = 0;
             for (int i = 1; i < times.Count; i++)
             {
-                double raw = (times[i] - times[i - 1]) / period;
+                // Interpolate the spindle period across the band; a 0.5 % drift over 600 turns
+                // would otherwise bias the winding by several turns.
+                double localPeriod = tStart + (tEnd - tStart) * (i - 0.5) / (times.Count - 1);
+                double raw = (times[i] - times[i - 1]) / localPeriod;
                 double midFrac = (start + (uint)((i - 0.5) * chunk)) / total;
                 double nominalRadius = Math.Sqrt(innerMm * innerMm + (outerMm * outerMm - innerMm * innerMm) * midFrac);
                 double expected = chunkBits * bit / (2 * Math.PI * nominalRadius);
@@ -92,7 +105,8 @@ public static class BandScan
             double measuredRadius = radiusSum / intervals;
             double modelTurns = 0;
             double modelRadiusSum = 0;
-            for (int i = 0; i < times.Count; i++)
+            // Measured winding covers the n-1 intervals; compare with the same n-1 chunks.
+            for (int i = 1; i < times.Count; i++)
             {
                 double frac = (start + (uint)(i * chunk) + chunk / 2.0) / total;
                 double radius = Math.Sqrt(innerMm * innerMm + (outerMm * outerMm - innerMm * innerMm) * frac);
