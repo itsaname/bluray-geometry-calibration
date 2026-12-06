@@ -1,0 +1,303 @@
+using System.Globalization;
+
+namespace BluRayGeometryCalibration;
+
+/// <summary>One measured (LBA, radius) sample with its fitting weight.</summary>
+public readonly record struct CalibrationPoint(uint Lba, double RadiusMm, double Weight);
+
+/// <summary>Result of a slope calibration, optionally with cubic pitch coefficients.</summary>
+public sealed record CalibrationResult(
+    double InnerRadiusMm,
+    double OuterRadiusMm,
+    double PitchUm,
+    double RmsResidualMm,
+    bool Suspect,
+    IReadOnlyList<CalibrationPoint> Points,
+    CubicPitchFit.Fit? Cubic);
+
+/// <summary>Blu-ray 25 GB single-layer geometry constants.</summary>
+public sealed record DiscProfile(double BitMm, double SectorBits, uint AlignSectors,
+    double NominalInnerRadiusMm, double NominalPitchMm, uint TotalSectors)
+{
+    public static DiscProfile BluRay(uint totalSectors)
+    {
+        if (totalSectors is < 11_000_000 or > 12_219_392 || totalSectors % 32 != 0)
+            throw new NotSupportedException(
+                "Only single-layer 25 GB Blu-ray is supported (11,000,000-12,219,392 sectors, multiple of 32).");
+        // Physical recording-unit constant: (2760 run-in/out + 496*1932 data + 1104) / 32
+        // = 30,066.75 channel bits per 2048-byte sector. Fixed by the format, independent of
+        // the reported capacity (spare-area formatting changes the sector count, not this).
+        const double sectorBits = (2760.0 + 496 * 1932 + 1104) / 32;
+        return new(74.5e-6, sectorBits, 32, 24.0, 0.32e-3, totalSectors);
+    }
+
+    /// <summary>Channel bit reached when the cluster containing <paramref name="lba"/> finishes.</summary>
+    public double CompletionBit(uint lba)
+        => (Math.Floor(lba / (double)AlignSectors) + 1) * AlignSectors * SectorBits;
+}
+
+public interface ITimedReadDrive
+{
+    uint Capacity { get; }
+    bool SupportsFua { get; }
+    bool TryRead(uint lba, out double completionNs, out string error);
+}
+
+/// <summary>
+/// Camera-free radius calibration from local phase slope. Two reads one or two clusters
+/// apart give dtheta = dn / r, so r follows without cross-radius unwrapping. Each radius is
+/// averaged over several angular positions one turn apart; points are SNR-weighted and the
+/// fit is seeded with a Theil-Sen slope so a few zone-change outliers cannot bias it.
+/// </summary>
+public static class SlopeCalibration
+{
+    public static CalibrationResult Run(ITimedReadDrive drive, DiscProfile profile,
+        int points = 60, int angles = 6, int reps = 16, double maxFraction = 0.92,
+        Action<string>? log = null, CancellationToken cancel = default)
+    {
+        ArgumentNullException.ThrowIfNull(drive);
+        if (drive.Capacity == 0) throw new InvalidOperationException("No readable media.");
+        uint total = Math.Min(drive.Capacity, profile.TotalSectors);
+        profile = profile with { TotalSectors = total };
+        double bit = profile.BitMm;
+        angles = Math.Max(3, angles);
+
+        var pointsOut = new List<CalibrationPoint>();
+        var order = Enumerable.Range(0, points).ToArray();
+        Random.Shared.Shuffle(order);
+        foreach (int i in order)
+        {
+            cancel.ThrowIfCancellationRequested();
+            double frac = 0.02 + (maxFraction - 0.02) * i / Math.Max(1, points - 1);
+            double rNominal = Math.Sqrt(24.0 * 24.0 + (58.0 * 58.0 - 24.0 * 24.0) * frac);
+            // One cluster gives ~170 deg at the inner radius but only ~100 deg mid-disc;
+            // two clusters exceed the 175 deg gate below 47 mm and give 141-175 deg above it.
+            uint delta = rNominal < 47.0 ? profile.AlignSectors : profile.AlignSectors * 2;
+            uint lba = Align((uint)(total * frac), profile.AlignSectors);
+            if (lba + delta >= total) continue;
+            double sectorsPerTurn = 2 * Math.PI * rNominal / (profile.SectorBits * bit);
+            double expectedThetaRad = delta * profile.SectorBits * bit / rNominal;
+            var radii = new List<(double Radius, double Weight)>(angles);
+            double firstPeriod = 0;
+            for (int k = 0; k < angles; k++)
+            {
+                uint probe = lba + (uint)Math.Round(k * sectorsPerTurn / angles);
+                if (probe + delta >= total) break;
+                var measured = Measure(drive, probe, probe + delta, reps, expectedThetaRad, cancel);
+                if (measured is null) continue;
+                var (phase, sigma, coherence, periodMs) = measured.Value;
+                if (phase < 8 || phase > 175) continue;
+                if (firstPeriod == 0) firstPeriod = periodMs;
+                else if (Math.Abs(periodMs - firstPeriod) / firstPeriod > 0.10) continue;
+                double dn = profile.CompletionBit(probe + delta) - profile.CompletionBit(probe);
+                double radius = dn / (phase * Math.PI / 180) * bit;
+                double sigmaRad = Math.Max(sigma, 0.5) * Math.PI / 180;
+                double thetaRad = phase * Math.PI / 180;
+                radii.Add((radius, thetaRad * thetaRad / (radius * radius * sigmaRad * sigmaRad)));
+            }
+            if (radii.Count < 3)
+            {
+                log?.Invoke($"skip LBA {lba}: {radii.Count} usable angles");
+                continue;
+            }
+            double weightR = radii.Sum(v => v.Weight);
+            double weighted = radii.Sum(v => v.Radius * v.Weight) / weightR;
+            // The global fit regresses r^2, so sigma_y = 2r*sigma_r and w_y = w_r/(4r^2).
+            double weightY = weightR / (4 * weighted * weighted);
+            pointsOut.Add(new CalibrationPoint(lba, weighted, weightY));
+            log?.Invoke($"{pointsOut.Count}/{points} LBA {lba} r {weighted:F4} mm " +
+                        $"angles {radii.Count} spread {radii.Max(v => v.Radius) - radii.Min(v => v.Radius):F3} mm");
+        }
+        if (pointsOut.Count < 6) throw new InvalidOperationException($"Only {pointsOut.Count} usable points.");
+
+        var result = FitPoints(pointsOut, profile);
+        log?.Invoke(string.Create(CultureInfo.InvariantCulture,
+            $"linear fit inner={result.InnerRadiusMm:F4} outer={result.OuterRadiusMm:F4} " +
+            $"rms={result.RmsResidualMm:F4} mm"));
+        return result;
+    }
+
+    /// <summary>Refit an existing set of measured points (used by the CLI `fit` command and tests).</summary>
+    public static CalibrationResult FitPoints(IReadOnlyList<CalibrationPoint> points, DiscProfile profile,
+        bool cubic = false)
+    {
+        if (points.Count < 6) throw new InvalidOperationException($"Only {points.Count} points.");
+        uint total = profile.TotalSectors;
+        var fit = RobustFit(points.ToList());
+        double inner = Math.Sqrt(Math.Max(0, fit.A));
+        double outer = Math.Sqrt(Math.Max(0, fit.A + fit.B * total));
+        double pitchUm = fit.B * Math.PI / (profile.SectorBits * profile.BitMm) * 1000;
+        bool suspect = fit.RmsMm > 0.15 || fit.Kept < 12 || fit.Kept < 0.75 * fit.Input;
+        CubicPitchFit.Fit? cubicFit = cubic ? CubicPitchFit.FitPoints(points, profile) : null;
+        return new(inner, outer, pitchUm, fit.RmsMm, suspect, points, cubicFit);
+    }
+
+    private static (double Phase, double Sigma, double Coherence, double PeriodMs)? Measure(
+        ITimedReadDrive drive, uint first, uint second, int reps, double expectedThetaRad,
+        CancellationToken cancel)
+    {
+        for (int attempt = 0; attempt < 4; attempt++)
+        {
+            cancel.ThrowIfCancellationRequested();
+            // Short blocks bound CLV drift; honour the requested total pair count exactly.
+            int blockSize = Math.Min(12, Math.Max(4, reps));
+            int blocks = (int)Math.Ceiling(reps / (double)blockSize);
+            var phases = new List<double>();
+            double lastPeriodNs = 0;
+            int used = 0;
+            for (int block = 0; block < blocks; block++)
+            {
+                int take = Math.Min(blockSize, reps - block * blockSize);
+                if (take <= 0) break;
+                var times = new List<double>(take);
+                var diffs = new List<double>(take);
+                for (int i = 0; i < take; i++)
+                {
+                    Thread.Sleep(Random.Shared.Next(0, 10));
+                    if (!drive.TryRead(first, out double a, out _)) continue;
+                    Thread.Sleep(Random.Shared.Next(0, 6));
+                    if (!drive.TryRead(second, out double b, out _)) continue;
+                    times.Add(a);
+                    diffs.Add(b - a);
+                }
+                if (times.Count < take * 2 / 3) continue;
+                var period = PhaseMath.EstimatePeriod(times, 2e6, 120e6);
+                if (period.Coherence < 0.90 || !double.IsFinite(period.PeriodNs)) continue;
+                double chosenPeriod = ChoosePeriod(period.PeriodNs, period.Coherence,
+                    times, diffs, expectedThetaRad);
+                var blockPhases = diffs.Select(d => PhaseMath.PhaseDeg(d, chosenPeriod)).ToList();
+                var blockStats = PhaseMath.Stats(blockPhases);
+                if (blockStats.Coherence < 0.90) continue;
+                // Guard against a residual period alias: the measured angle must agree with the
+                // angle implied by the nominal radius and the 32/64-sector spacing.
+                double expectedDeg = expectedThetaRad * 180 / Math.PI;
+                double deviation = Math.Abs(blockStats.MeanDeg - expectedDeg);
+                deviation = Math.Min(deviation, 360 - deviation);
+                if (deviation > 35) continue;
+                phases.AddRange(blockPhases);
+                lastPeriodNs = chosenPeriod;
+                used++;
+            }
+            if (used == 0 || phases.Count < reps / 2) continue;
+            var stats = PhaseMath.StatsTrimmed(phases);
+            if (stats.Coherence < 0.95) continue;
+            return (stats.MeanDeg, stats.SigmaDeg, stats.Coherence, lastPeriodNs / 1e6);
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Resolve the P vs 2P ambiguity of the periodogram. With samples at exact multiples both
+    /// fold equally; the completion-time difference encodes theta (dt/T = theta/2*pi mod 1),
+    /// so the candidate whose diff phases best match the nominal theta wins.
+    /// </summary>
+    public static double ChoosePeriod(double periodNs, double coherence,
+        IReadOnlyList<double> times, IReadOnlyList<double> diffs, double expectedThetaRad)
+    {
+        double chosen = periodNs;
+        if (expectedThetaRad <= 1e-6 || diffs.Count < 6) return chosen;
+        double target = expectedThetaRad / (2 * Math.PI);
+        double bestScore = double.MaxValue;
+        for (int multiple = 1; multiple <= 8; multiple++)
+        {
+            foreach (double candidate in new[] { periodNs * multiple, periodNs / multiple })
+            {
+                if (candidate is < 2e6 or > 120e6) continue;
+                if (PhaseMath.Coherence(times, candidate) < coherence * 0.98) continue;
+                double re = 0, im = 0;
+                foreach (double diff in diffs)
+                {
+                    double frac = diff / candidate;
+                    frac -= Math.Floor(frac);
+                    re += Math.Cos(2 * Math.PI * frac);
+                    im += Math.Sin(2 * Math.PI * frac);
+                }
+                if (Math.Sqrt(re * re + im * im) / diffs.Count < 0.5) continue;
+                double meanFraction = Math.Atan2(im, re) / (2 * Math.PI);
+                if (meanFraction < 0) meanFraction += 1;
+                double distance = Math.Abs(meanFraction - target);
+                distance = Math.Min(distance, 1 - distance);
+                if (distance < bestScore)
+                {
+                    bestScore = distance;
+                    chosen = candidate;
+                }
+            }
+        }
+        return chosen;
+    }
+    private static (double A, double B, double RmsMm, int Kept, int Input) RobustFit(
+        List<CalibrationPoint> points)
+    {
+        int input = points.Count;
+        var current = points.OrderBy(p => p.Lba).ToList();
+        var slopes = new List<double>();
+        for (int i = 0; i < current.Count; i++)
+            for (int j = i + 1; j < current.Count; j++)
+            {
+                double dx = current[j].Lba - current[i].Lba;
+                if (dx == 0) continue;
+                slopes.Add((current[j].RadiusMm * current[j].RadiusMm
+                    - current[i].RadiusMm * current[i].RadiusMm) / dx);
+            }
+        double seedB = slopes.Count > 0 ? Median(slopes) : 2.3e-4;
+        double seedA = Median(current.Select(p => p.RadiusMm * p.RadiusMm - seedB * p.Lba).ToList());
+        var trimmed = current.Where(p => Math.Abs(p.RadiusMm
+            - Math.Sqrt(Math.Max(0, seedA + seedB * p.Lba))) < 0.6).ToList();
+        if (trimmed.Count >= 9) current = trimmed;
+
+        for (int pass = 0; pass < 5; pass++)
+        {
+            var (a, b, rms, residuals, _) = WeightedFit(current);
+            // A 3-sigma cut needs enough samples to estimate sigma.
+            if (current.Count < 12) return (a, b, rms, current.Count, input);
+            // Cap the cut: with several real outliers the rms itself is inflated, and
+            // max(0.2, 3*rms) would then retain them.
+            double limit = Math.Min(Math.Max(0.18, 3 * rms), 0.30);
+            var kept = current.Where((_, i) => Math.Abs(residuals[i]) <= limit).ToList();
+            if (kept.Count < 9 || kept.Count == current.Count) return (a, b, rms, current.Count, input);
+            current = kept;
+        }
+        var final = WeightedFit(current);
+        return (final.A, final.B, final.RmsMm, current.Count, input);
+    }
+
+    private static (double A, double B, double RmsMm, double[] Residuals, double Weight)
+        WeightedFit(List<CalibrationPoint> points)
+    {
+        double sw = 0, sx = 0, sy = 0, sxx = 0, sxy = 0;
+        foreach (var point in points)
+        {
+            double x = point.Lba, y = point.RadiusMm * point.RadiusMm;
+            sw += point.Weight;
+            sx += point.Weight * x;
+            sy += point.Weight * y;
+            sxx += point.Weight * x * x;
+            sxy += point.Weight * x * y;
+        }
+        double b = (sxy - sx * sy / sw) / (sxx - sx * sx / sw);
+        double a = (sy - b * sx) / sw;
+        var residuals = points.Select(p => p.RadiusMm - Math.Sqrt(Math.Max(0, a + b * p.Lba))).ToArray();
+        // point.Weight is w_y for the r^2 regression; radius residuals need w_r = 4r^2*w_y.
+        double swr = 0, sum = 0;
+        for (int i = 0; i < points.Count; i++)
+        {
+            double predicted = Math.Sqrt(Math.Max(0, a + b * points[i].Lba));
+            double wr = 4 * predicted * predicted * points[i].Weight;
+            swr += wr;
+            sum += wr * residuals[i] * residuals[i];
+        }
+        double rms = Math.Sqrt(sum / swr);
+        return (a, b, rms, residuals, sw);
+    }
+
+    private static double Median(List<double> values)
+    {
+        var sorted = values.OrderBy(v => v).ToList();
+        int n = sorted.Count;
+        return n % 2 == 1 ? sorted[n / 2] : (sorted[n / 2 - 1] + sorted[n / 2]) / 2;
+    }
+
+    private static uint Align(uint lba, uint alignment)
+        => (lba + alignment - 1) / alignment * alignment;
+}

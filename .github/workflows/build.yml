@@ -1,0 +1,20 @@
+name: build
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  selftest:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Build
+        run: dotnet build -c Release
+      - name: Self-test
+        run: dotnet run -c Release --project src/BluRayGeometryCalibration --no-build -- selftest
+      - name: Test project
+        run: dotnet run -c Release --project tests/BluRayGeometryCalibration.Tests --no-build

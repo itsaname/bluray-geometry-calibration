@@ -1,0 +1,219 @@
+# bluray-geometry-calibration
+
+![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)
+
+**Camera-free Blu-ray geometry calibration from drive read timing.**
+
+Measure the spiral a Blu-ray image is burned onto - inner radius, outer radius and track
+pitch - using only the drive's own sector-completion timestamps. No photo, no tracking-error
+hardware, no special calibration pattern: any burned readable disc covering the measured range
+will do.
+
+Validated against community photo-calibrated presets on the same drive:
+
+| disc | this tool (inner / outer, mm) | reference preset (mm) | error | rms |
+|---|---|---|---|---|
+| Verbatim BD-RE 43614 | 23.9885 / 58.0040 | 23.9872 / 57.9888 | +0.001 / +0.015 | 0.021 |
+| Verbatim BD-R 64099 | 24.0044 / 58.0086 | 23.9870 / 57.9880 | +0.017 / +0.021 | 0.023 |
+
+> **Status: experimental.** Windows only (SPTI, .NET 8), single-layer 25 GB BD-R/BD-RE.
+> Verified on one drive (HL-DT-ST BD-RE WH16NS40). DVD/CD are out of scope. Read the limits
+> section before using it on production media.
+
+At a glance:
+
+- one elevated command, 20-25 minutes for 60 points / 6 angles;
+- output: inner/outer/pitch as JSON plus the measured `(LBA, radius, weight)` CSV;
+- `fit --csv` refits saved points offline; `selftest` needs no drive;
+- GPL-3.0, with attribution to disc-probe / Discratcher / DiscImageStudio.
+
+## Quick start
+
+```bat
+git clone <this repo>
+cd bluray-geometry-calibration
+dotnet build -c Release
+dotnet run -c Release --project src\BluRayGeometryCalibration -- selftest
+dotnet run -c Release --project src\BluRayGeometryCalibration -- calibrate --drive E: --json bd.json
+```
+
+Requires Windows, the .NET 8 SDK, an elevated shell, and a **burned** disc with readable data
+over 2-92 % of its capacity. The full option list and the offline `fit` command are below.
+
+## Use with DiscImageStudio
+
+`--dis-preset <file>` writes a schema-v4 document whose `bluRayPresets` entry has exactly the
+fields DIS expects (checked against the built-in `bd-re-verbatim-43614` entry). To install it
+into DIS directly:
+
+```bat
+bluray-geometry-calibration calibrate --drive E: ^
+  --dis-merge "%LOCALAPPDATA%\DiscImageStudio\disc-presets.json"
+```
+
+`--dis-merge` keeps every existing preset, replaces an entry with the same id, and writes a
+timestamped `.bak` next to the file before touching it. Restart DIS to pick up the change.
+Use `--dis-preset` instead if you only want a standalone fragment.
+
+The preset uses the measured inner/outer radii, the disc's full capacity for
+`totalSectors`/`usableSectors`, `invertMapping: false`, and zero pitch coefficients: the
+constant-pitch fit is the validated model, and DIS's cubic terms are far below this method's
+noise floor. Spare-area formatted discs (usable < total) are not yet split into the separate
+`usableSectors` mapping DIS expects.
+
+## Why
+
+Burning a picture onto the data side of a disc requires knowing where sector *N* sits: both
+its radius and its angle. Track pitch and channel-bit length vary slightly per disc batch, and
+a few 0.1 % of pitch error turns an image into a swirl after tens of thousands of turns.
+
+The usual fix is a calibration burn plus a photo of the disc. This project measures the spiral
+directly with the drive: because the drive reads at constant linear velocity, the angular rate is v/r (locally
+constant over the fraction of a turn a pair spans), and the instant a
+sector finishes reading marks the instant it passed under the head. Alternating reads of two
+sectors converts completion-time differences into an angle, and hence into a radius.
+
+## Method
+
+The full derivation (numbered equations, error budget, assumptions) is in
+[docs/DERIVATION.md](docs/DERIVATION.md).
+
+### Local phase slope
+
+For two reads `dn` channel bits apart, the disc turns by `dtheta = dn*bit / r`, where
+`bit` is the channel-bit length. Therefore
+
+```
+r = dn*bit / dtheta
+```
+
+with no cross-radius phase unwrapping at all. This matters on Blu-ray drives: they read CLV
+(or ZCLV), so the spindle period changes with radius and an absolute-phase ladder is invalid.
+One cluster (32 sectors) gives ~170° at the inner radius but only ~100° mid-disc; two clusters
+would exceed the 175° gate below 47 mm and give 141–175° above it, so the spacing is chosen
+per radius.
+
+### Making it precise
+
+1. **Multi-angle averaging** — each radius is measured at 6 angular positions a sixth of a turn
+   apart (all within one turn), so clamp eccentricity and once-per-revolution runout average out.
+   Clamp eccentricity and radial runout are once-per-revolution terms and cancel.
+2. **SNR weighting** — each sample is weighted by `(theta / (r*sigma_theta))^2`, since
+   `sigma_r ∝ r · sigma_theta / theta`. The global `r²` fit uses `w/(4r²)` because
+   `sigma_(r²) = 2r·sigma_r`.
+3. **Trimmed circular mean** — the 10 % farthest phases are dropped before computing mean and
+   sigma.
+4. **Period-consistency gate** — angles whose spindle period differs by more than 10 % are
+   dropped (speed-zone boundary).
+5. **Theil–Sen seed + 3σ rejection** — a few zone-change outliers cannot set the initial slope.
+6. **Shuffled order** — long runs drift; randomising the order prevents drift from aliasing
+   into a monotonic scale error.
+
+The final model is `r² = a + b·lba`, fitted by weighted least squares and extrapolated to the
+whole disc. An optional cubic-pitch model (`--cubic`) is available, but see the limits below.
+
+## Measured accuracy
+
+Reference: the community photo-calibrated preset for the Verbatim BD-RE 43614
+(`inner 23.987216 mm`, `outer 57.988779 mm`; MID `CMCMAG-CN2`).
+
+| Configuration | inner (mm) | outer (mm) | inner error | outer error | RMS (mm) |
+|---|---|---|---|---|---|
+| 60 points / 6 angles, parent impl, run 1 | 23.9768 | 57.9852 | −0.010 | −0.004 | 0.055 |
+| 60 points / 6 angles, parent impl, run 2 | 23.9739 | 57.9916 | −0.013 | +0.003 | 0.059 |
+| 60 points / 6 angles, parent impl, control | 23.9727 | 57.9893 | −0.015 | +0.001 | 0.058 |
+| 120 points / 4 angles, parent impl | 24.0103 | 58.0174 | +0.023 | +0.029 | 0.052 |
+| 120 points / 6 angles, parent impl | 24.0207 | 57.9983 | +0.033 | +0.010 | 0.053 |
+| 128 points / 8 angles, parent impl | 24.0250 | 58.0013 | +0.038 | +0.013 | 0.053 |
+| **this standalone CLI, 60 targets, 59 accepted** | **23.9885** | **58.0040** | **+0.001** | **+0.015** | 0.021 |
+
+The first six rows come from the parent development harness (DiscImageStudio integration);
+the last row is this project. Its geometry is reproducible from the committed CSV:
+`bluray-geometry-calibration fit --csv examples/verbatim-43614-points.csv` returns the same numbers.
+
+**60 points / 6 angles is the sweet spot** (20–25 minutes on the tested drive): absolute agreement with the reference
+is ≤ 0.02 mm in this project's validation run (+0.001 / +0.015 mm). More points fit their own data slightly better but shift the inner radius by
++0.03…0.04 mm; shuffling the order does not change that, so it is a model/sampling effect of the
+constant-pitch fit, not thermal drift. Beyond six angles there is no gain; 4→6 improves the
+outer radius, 6→8 does not.
+
+### BD-R cross-check
+
+Same drive, Verbatim BD-R 64099, full-disc burn; reference preset
+`bd-r-verbatim-64099` is 23.987042 / 57.987960 mm:
+
+| Configuration | inner (mm) | outer (mm) | inner error | outer error | RMS (mm) |
+|---|---|---|---|---|---|
+| 12 targets / 4 angles (quick) | 24.0010 | 58.0121 | +0.014 | +0.024 | 0.020 |
+| 60 targets / 6 angles, 58 accepted | 24.0044 | 58.0086 | +0.017 | +0.021 | 0.023 |
+
+The BD-R path therefore works with the same code and the same accuracy band as BD-RE.
+
+## Build and run
+
+Requires Windows and the .NET 8 SDK (or newer). Raw device access requires an **elevated**
+process.
+
+```bat
+dotnet build -c Release
+dotnet run -c Release --project src\BluRayGeometryCalibration -- selftest
+dotnet run -c Release --project src\BluRayGeometryCalibration -- calibrate --drive E: --json bd.json --csv points.csv
+```
+
+Options:
+
+```
+--drive <letter>   optical drive, e.g. E: (required)
+--points <n>       target radii across the disc (default 60)
+--angles <n>       angular positions averaged per radius (default 6)
+--reps <n>         read pairs per block (default 16)
+--max-frac <f>     fraction of the disc to measure (default 0.92)
+--cubic            also fit cubic pitch coefficients (experimental)
+--json <file>      full result as JSON (geometry + measured points)
+--csv <file>       measured points as CSV
+--quiet            only the final summary
+```
+
+Exit code `0` on success, `5` when the result is flagged `suspect`, `2` on error.
+
+Raw output from the validation run is in `examples/verbatim-43614.json` (geometry + measured points)
+and `examples/verbatim-43614-points.csv`; the reference preset values are quoted from the
+DiscImageStudio built-in `bd-re-verbatim-43614`
+
+The disc must contain readable data over the measured range (2 %–92 % of capacity); a blank
+disc is rejected. The tool never writes to the disc.
+
+## Limits
+
+- **Absolute scale** uses a fixed physical constant of 30,066.75 channel bits per sector
+  (`(2760 + 496*1932 + 1104)/32`), independent of the reported capacity. The nominal 24/58 mm
+  derivation reproduces it to 7e-7. The frequently quoted `16384 × 66/36 = 30037.3` converts user bits at the
+  1x rates (66.0/36.0 Mbps); the 0.098 % gap to 30,066.75 is consistent with the rounded
+  36 Mbps specification and run-in/out, so it is not a competing absolute scale. Without an independent reference, absolute accuracy is
+  ~0.01–0.05 mm.
+- The 3-sigma cut is capped at 0.30 mm, runs only with at least 12 points and never trims
+  below 9. Results are flagged `suspect` when fewer than 12 points survive or more than 25 %
+  are rejected.
+- Reads require FUA. If the drive does not support it, the result is marked `suspect` and a
+  warning is printed, because cached reads break the completion-time assumption.
+- The period search covers 2–120 ms (about 1x–8x BD).
+- **Cubic pitch** coefficients are not identifiable at this noise level. With ~0.05 mm point
+  scatter, a real disc's ~1e-5 coefficients change the radius by < 0.001 mm; fits run to the
+  coefficient bounds; the unweighted residual is only marginally better (0.0537 vs 0.0540 mm),
+  so the coefficients carry no physical meaning. Use `--cubic` only for discs with strong pitch
+  variation or much lower-noise data.
+- **Single-layer 25 GB only.** `DiscProfile.BluRay` accepts 11,000,000–12,219,392 sectors
+  (32-aligned); anything else is rejected rather than silently mis-scaled.
+- **BD-R** was verified on a full-disc Verbatim 64099 burn (errors +0.017 / +0.021 mm);
+  write-once media still needs an already-burned disc to measure.
+- Reads request one sector. `CompletionBit` models the end of the containing 32-sector cluster,
+  so differences between probes are exact, but absolute sector offsets are not used.
+- The method needs a drive whose completion timestamp is stable to a few microseconds; some
+  drives/USB bridges are noisier. Check `rms` and the `suspect` flag.
+
+## License and attribution
+
+GPL-3.0. The read-timing method follows the published approach of
+[disc-probe](https://github.com/Ashley-QwQ/disc-probe) (GPL-3.0-or-later) and
+[Discratcher](https://github.com/POPCORNBOOM/Discratcher) (GPL-3.0), and the code was extracted
+from the DiscImageStudio read-timing integration (GPL-3.0). See `THIRD-PARTY-NOTICES.md`.
