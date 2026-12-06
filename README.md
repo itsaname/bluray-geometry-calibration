@@ -16,6 +16,7 @@ Validated against community photo-calibrated presets on the same drive:
 | disc | this tool (inner / outer, mm) | reference preset (mm) | error | rms |
 |---|---|---|---|---|
 | Verbatim BD-RE 43614, disc A, 60/6 | 23.9885 / 58.0040 | 23.9872 / 57.9888 | +0.001 / +0.015 | 0.021 |
+| Verbatim BD-RE 43614, disc B, 60/12 | 23.9940 / 57.9954 | 23.9872 / 57.9888 | +0.007 / +0.007 | 0.015 |
 | Verbatim BD-RE 43614, disc B, 120/6 | 23.9931 / 57.9956 | 23.9872 / 57.9888 | +0.006 / +0.007 | 0.018 |
 | Verbatim BD-RE 43614, disc B, 128/8 | 23.9925 / 57.9934 | 23.9872 / 57.9888 | +0.005 / +0.005 | 0.017 |
 | Verbatim BD-R 64099, 60/6 | 24.0044 / 58.0086 | 23.9870 / 57.9880 | +0.017 / +0.021 | 0.023 |
@@ -129,15 +130,16 @@ supplementary write-once check (reference 23.987042 / 57.987960 mm).
 | Disc / configuration | inner (mm) | outer (mm) | inner error | outer error | RMS (mm) |
 |---|---|---|---|---|---|
 | A, 60 targets / 6 angles, 59 accepted | 23.9885 | 58.0040 | +0.001 | +0.015 | 0.021 |
+| B, 60 targets / 12 angles, 58 accepted | 23.9940 | 57.9954 | +0.007 | +0.007 | 0.015 |
 | B, 120 targets / 6 angles, 118 accepted | 23.9931 | 57.9956 | +0.006 | +0.007 | 0.018 |
 | B, 128 targets / 8 angles, 128 accepted | 23.9925 | 57.9934 | +0.005 | +0.005 | 0.017 |
 | BD-R 64099, 60 targets / 6 angles | 24.0044 | 58.0086 | +0.017 | +0.021 | 0.023 |
 
 Disc A and disc B differ by 16 um at the inner radius, which is larger than either standard error;
-this session/disc systematic cannot be removed by more points. On disc B, going from 60 (the
-BD-R run is not the same disc) to 120/128 points reduced the endpoint error to ~5/6 um; the
-statistical standard error falls as 1/sqrt(N) (see `analysis/point-count.json`), but the remaining
-few-um bias is common-mode. The BD-R 64099 row is a single supplementary test, not a matched
+this session/disc systematic cannot be removed by more points. On disc B, 60 points with 12 angles (720 measurements) and 120 points with 6 angles (also 720)
+give the same ~6/7 um error, so the controlling variable is total measurements, not point count
+alone; 128/8 (1024) only improves to ~5 um. The statistical standard error falls as 1/sqrt(N)
+(see `analysis/point-count.json`), but the remaining few-um bias is common-mode. The BD-R 64099 row is a single supplementary test, not a matched
 point-count series.
 
 ## Alternative methods
