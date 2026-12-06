@@ -86,6 +86,7 @@ internal static class Program
     private static int Calibrate(string[] args)
     {
         string? drive = null, json = null, csv = null, disPreset = null, disMerge = null;
+        int speed = 0;
         int points = 60, angles = 6, reps = 16;
         double maxFraction = 0.92;
         bool cubic = false, quiet = false;
@@ -102,6 +103,7 @@ internal static class Program
                 case "--csv" when i + 1 < args.Length: csv = args[++i]; break;
                 case "--dis-preset" when i + 1 < args.Length: disPreset = args[++i]; break;
                 case "--dis-merge" when i + 1 < args.Length: disMerge = args[++i]; break;
+                case "--speed" when i + 1 < args.Length: speed = int.Parse(args[++i]); break;
                 case "--cubic": cubic = true; break;
                 case "--quiet": quiet = true; break;
                 default: throw new ArgumentException($"unknown option '{args[i]}'");
@@ -110,6 +112,8 @@ internal static class Program
         if (drive is null) throw new ArgumentException("--drive is required");
 
         using var reader = SptiDrive.Open(drive);
+        if (speed > 0 && !reader.SetSpeed((ushort)speed))
+            Console.Error.WriteLine($"warning: SET CD SPEED {speed} kB/s failed (status {reader.LastStatus})");
         var profile = DiscProfile.BluRay(reader.Capacity);
         Action<string>? log = quiet ? null : line => Console.WriteLine("  " + line);
         var result = SlopeCalibration.Run(reader, profile, points, angles, reps, maxFraction, log);
@@ -295,6 +299,7 @@ internal static class Program
     {
         string? drive = null, json = null, csv = null, label = "";
         int bands = 20, length = 100_000, chunk = 32, speed = 0, gapMs = 0;
+        double innerMm = 24.0, outerMm = 58.0;
         double start = 0.02, end = 0.92;
         for (int i = 0; i < args.Length; i++)
         {
@@ -308,6 +313,8 @@ internal static class Program
                 case "--end-frac" when i + 1 < args.Length: end = double.Parse(args[++i]); break;
                 case "--speed" when i + 1 < args.Length: speed = int.Parse(args[++i]); break;
                 case "--gap-ms" when i + 1 < args.Length: gapMs = int.Parse(args[++i]); break;
+                case "--inner" when i + 1 < args.Length: innerMm = double.Parse(args[++i]); break;
+                case "--outer" when i + 1 < args.Length: outerMm = double.Parse(args[++i]); break;
                 case "--label" when i + 1 < args.Length: label = args[++i]; break;
                 case "--json" when i + 1 < args.Length: json = args[++i]; break;
                 case "--csv" when i + 1 < args.Length: csv = args[++i]; break;
@@ -319,7 +326,7 @@ internal static class Program
         if (speed > 0 && !reader.SetSpeed((ushort)speed))
             Console.Error.WriteLine($"warning: SET CD SPEED {speed} kB/s failed (status {reader.LastStatus})");
         var profile = DiscProfile.BluRay(reader.Capacity);
-        var result = BandScan.Run(reader, profile, bands, length, chunk, start, end, speed, label, gapMs,
+        var result = BandScan.Run(reader, profile, bands, length, chunk, start, end, speed, label, gapMs, innerMm, outerMm,
             line => Console.WriteLine("  " + line));
         Console.WriteLine($"bands={result.Bands.Count} meanResidual={result.MeanResidualTurns:F4} turns " +
                           $"maxAbs={result.MaxAbsResidualTurns:F4} meanRadiusDelta={result.MeanRadiusDeltaMm:F4} mm " +

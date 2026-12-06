@@ -19,6 +19,7 @@ Validated against community photo-calibrated presets on the same drive:
 | Verbatim BD-RE 43614, disc B, 60/12 | 23.9940 / 57.9954 | 23.9872 / 57.9888 | +0.007 / +0.007 | 0.015 |
 | Verbatim BD-RE 43614, disc B, 120/6 | 23.9931 / 57.9956 | 23.9872 / 57.9888 | +0.006 / +0.007 | 0.018 |
 | Verbatim BD-RE 43614, disc B, 128/8 | 23.9925 / 57.9934 | 23.9872 / 57.9888 | +0.005 / +0.005 | 0.017 |
+| Verbatim BD-RE 43614, disc B, 180/6 | 23.9920 / 57.9960 | 23.9872 / 57.9888 | +0.005 / +0.007 | 0.022 |
 | Verbatim BD-R 64099, 60/6 | 24.0044 / 58.0086 | 23.9870 / 57.9880 | +0.017 / +0.021 | 0.023 |
 
 > **Status: experimental.** Windows only (SPTI, .NET 8), single-layer 25 GB BD-R/BD-RE.
@@ -133,6 +134,7 @@ supplementary write-once check (reference 23.987042 / 57.987960 mm).
 | B, 60 targets / 12 angles, 58 accepted | 23.9940 | 57.9954 | +0.007 | +0.007 | 0.015 |
 | B, 120 targets / 6 angles, 118 accepted | 23.9931 | 57.9956 | +0.006 | +0.007 | 0.018 |
 | B, 128 targets / 8 angles, 128 accepted | 23.9925 | 57.9934 | +0.005 | +0.005 | 0.017 |
+| B, 180 targets / 6 angles, 177 accepted | 23.9920 | 57.9960 | +0.005 | +0.007 | 0.022 |
 | BD-R 64099, 60 targets / 6 angles | 24.0044 | 58.0086 | +0.017 | +0.021 | 0.023 |
 
 Disc A and disc B differ by 16 um at the inner radius, which is larger than either standard error;
@@ -141,6 +143,11 @@ give the same ~6/7 um error, so the controlling variable is total measurements, 
 alone; 128/8 (1024) only improves to ~5 um. The statistical standard error falls as 1/sqrt(N)
 (see `analysis/point-count.json`), but the remaining few-um bias is common-mode. The BD-R 64099 row is a single supplementary test, not a matched
 point-count series.
+
+A machine-readable plateau table is in `analysis/plateau.md` / `analysis/plateau.json`; the
+point-count bootstrap is in `analysis/point-count.json`. Total measurements, not point count
+alone, control the random part: 60x12 and 120x6 both use 720 measurements and both land at
+~6/7 um, while 128/8 (1024) only improves to ~5 um.
 
 ## Alternative methods
 
@@ -155,7 +162,8 @@ analyze band-a.json band-b.json 2x.json 4x.json --json summary.json
 ```
 
 - `band` reads contiguous bands and reports **absolute winding (turns)**, not just radius; that is
-  the quantity a burn actually needs. See [docs/ALT_METHODS.md](docs/ALT_METHODS.md).
+  the quantity a burn actually needs. Short bands (~4k sectors) reach ~0.3 turns; 50k-sector
+  bands still suffer period drift and read failures. Experimental. See [docs/ALT_METHODS.md](docs/ALT_METHODS.md).
 - `--speed` / `compare` separate completion-latency bias from geometry.
 - `info` dumps INQUIRY, GET CONFIGURATION, READ DISC STRUCTURE, MODE SENSE and an ATA SMART attempt;
   most of it is media identity, not radii.

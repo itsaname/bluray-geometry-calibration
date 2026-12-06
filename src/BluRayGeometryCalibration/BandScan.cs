@@ -25,7 +25,7 @@ public static class BandScan
     public static Result Run(ITimedReadDrive drive, DiscProfile profile,
         int bands = 20, int lengthSectors = 100_000, int chunk = 32,
         double startFraction = 0.02, double endFraction = 0.92,
-        int speedKbps = 0, string label = "", int gapMs = 0, Action<string>? log = null,
+        int speedKbps = 0, string label = "", int gapMs = 0, double innerMm = 24.0, double outerMm = 58.0, Action<string>? log = null,
         CancellationToken cancel = default)
     {
         ArgumentNullException.ThrowIfNull(drive);
@@ -81,7 +81,7 @@ public static class BandScan
             {
                 double raw = (times[i] - times[i - 1]) / period;
                 double midFrac = (start + (uint)((i - 0.5) * chunk)) / total;
-                double nominalRadius = Math.Sqrt(24.0 * 24.0 + (58.0 * 58.0 - 24.0 * 24.0) * midFrac);
+                double nominalRadius = Math.Sqrt(innerMm * innerMm + (outerMm * outerMm - innerMm * innerMm) * midFrac);
                 double expected = chunkBits * bit / (2 * Math.PI * nominalRadius);
                 double dtheta = raw - Math.Round(raw - expected);
                 if (dtheta <= 0) dtheta += 1;
@@ -95,7 +95,7 @@ public static class BandScan
             for (int i = 0; i < times.Count; i++)
             {
                 double frac = (start + (uint)(i * chunk) + chunk / 2.0) / total;
-                double radius = Math.Sqrt(24.0 * 24.0 + (58.0 * 58.0 - 24.0 * 24.0) * frac);
+                double radius = Math.Sqrt(innerMm * innerMm + (outerMm * outerMm - innerMm * innerMm) * frac);
                 modelTurns += chunkBits * bit / (2 * Math.PI * radius);
                 modelRadiusSum += radius;
             }
