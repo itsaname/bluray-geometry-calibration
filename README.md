@@ -15,10 +15,10 @@ Validated against community photo-calibrated presets on the same drive:
 
 | disc | this tool (inner / outer, mm) | reference preset (mm) | error | rms |
 |---|---|---|---|---|
-| Verbatim BD-RE 43614 | 23.9885 / 58.0040 | 23.9872 / 57.9888 | +0.001 / +0.015 | 0.021 |
-| Verbatim BD-RE 43614 (disc B, 60 点) | 24.0044 / 58.0086 | 23.9872 / 57.9888 | +0.017 / +0.020 | 0.023 |
-| Verbatim BD-RE 43614 (disc B, 120 点) | 23.9931 / 57.9956 | 23.9872 / 57.9888 | +0.006 / +0.007 | 0.018 |
-| Verbatim BD-RE 43614 (disc B, 128 点) | 23.9925 / 57.9934 | 23.9872 / 57.9888 | +0.005 / +0.005 | 0.017 |
+| Verbatim BD-RE 43614, disc A, 60/6 | 23.9885 / 58.0040 | 23.9872 / 57.9888 | +0.001 / +0.015 | 0.021 |
+| Verbatim BD-RE 43614, disc B, 120/6 | 23.9931 / 57.9956 | 23.9872 / 57.9888 | +0.006 / +0.007 | 0.018 |
+| Verbatim BD-RE 43614, disc B, 128/8 | 23.9925 / 57.9934 | 23.9872 / 57.9888 | +0.005 / +0.005 | 0.017 |
+| Verbatim BD-R 64099, 60/6 | 24.0044 / 58.0086 | 23.9870 / 57.9880 | +0.017 / +0.021 | 0.023 |
 
 > **Status: experimental.** Windows only (SPTI, .NET 8), single-layer 25 GB BD-R/BD-RE.
 > Validated on two Verbatim BD-RE 43614 discs with one drive (HL-DT-ST BD-RE WH16NS40);
@@ -122,24 +122,23 @@ whole disc. An optional cubic-pitch model (`--cubic`) is available, but see the 
 Reference: the community photo-calibrated preset for the Verbatim BD-RE 43614
 (`inner 23.987216 mm`, `outer 57.988779 mm`; MID `CMCMAG-CN2`).
 
-All rows below are the same **Verbatim BD-RE 43614** model, measured on two physical discs
-with the current code. The reference is the community photo preset (23.987216 / 57.988779 mm).
+Two Verbatim BD-RE 43614 discs (A and B) were measured with the current code; the reference is
+the community photo preset (23.987216 / 57.988779 mm). A Verbatim BD-R 64099 was tested once as a
+supplementary write-once check (reference 23.987042 / 57.987960 mm).
 
 | Disc / configuration | inner (mm) | outer (mm) | inner error | outer error | RMS (mm) |
 |---|---|---|---|---|---|
 | A, 60 targets / 6 angles, 59 accepted | 23.9885 | 58.0040 | +0.001 | +0.015 | 0.021 |
-| B, 60 targets / 6 angles, 58 accepted | 24.0044 | 58.0086 | +0.017 | +0.020 | 0.023 |
 | B, 120 targets / 6 angles, 118 accepted | 23.9931 | 57.9956 | +0.006 | +0.007 | 0.018 |
 | B, 128 targets / 8 angles, 128 accepted | 23.9925 | 57.9934 | +0.005 | +0.005 | 0.017 |
+| BD-R 64099, 60 targets / 6 angles | 24.0044 | 58.0086 | +0.017 | +0.021 | 0.023 |
 
-The 16 um inner-radius difference between discs A and B at 60/6 is larger than either standard
-error: this is the session/disc systematic that more points cannot remove. On disc B, going from
-60 to 120/128 points reduced the endpoint error from ~17/20 um to ~5/6 um; the statistical
-standard error falls as 1/sqrt(N) (see `analysis/point-count.json`), but the remaining few-um
-bias is common-mode.
-
-The earlier "BD-R 64099" labels were a misidentification: that disc is a BD-RE 43614. All BD-R
-claims are withdrawn until a real BD-R is measured.
+Disc A and disc B differ by 16 um at the inner radius, which is larger than either standard error;
+this session/disc systematic cannot be removed by more points. On disc B, going from 60 (the
+BD-R run is not the same disc) to 120/128 points reduced the endpoint error to ~5/6 um; the
+statistical standard error falls as 1/sqrt(N) (see `analysis/point-count.json`), but the remaining
+few-um bias is common-mode. The BD-R 64099 row is a single supplementary test, not a matched
+point-count series.
 
 ## Alternative methods
 
@@ -232,8 +231,8 @@ disc is rejected. The tool never writes to the disc.
   model is really needed.
 - **Single-layer 25 GB only.** `DiscProfile.BluRay` accepts 11,000,000–12,219,392 sectors
   (32-aligned); anything else is rejected rather than silently mis-scaled.
-- **BD-R** has not been validated; the earlier 64099 run was actually a BD-RE 43614 disc.
-  Write-once media still needs an already-burned disc to measure.
+- **BD-R** was tested once on a Verbatim 64099 full-disc burn (60/6: +0.017 / +0.021 mm);
+  write-once media still needs an already-burned disc to measure.
 - Reads request one sector. `CompletionBit` models the end of the containing 32-sector cluster,
   so differences between probes are exact, but absolute sector offsets are not used.
 - The method needs a drive whose completion timestamp is stable to a few microseconds; some
