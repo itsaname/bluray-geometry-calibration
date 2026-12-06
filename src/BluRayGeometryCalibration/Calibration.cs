@@ -41,6 +41,7 @@ public interface ITimedReadDrive
     uint Capacity { get; }
     bool SupportsFua { get; }
     bool TryRead(uint lba, out double completionNs, out string error);
+    bool TryReadBlocks(uint lba, ushort blocks, byte[] buffer, out double completionNs);
 }
 
 /// <summary>

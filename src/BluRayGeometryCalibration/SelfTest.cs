@@ -107,4 +107,5 @@ public static class SelfTest
         Console.WriteLine($"selftest: {passed} passed, {failed} failed");
         return failed == 0 ? 0 : 1;
     }
+
 }

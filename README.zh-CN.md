@@ -11,7 +11,8 @@
 | 光盘 | 本工具（内 / 外，mm） | 参考预设（mm） | 误差 | RMS |
 |---|---|---|---|---|
 | Verbatim BD-RE 43614 | 23.9885 / 58.0040 | 23.9872 / 57.9888 | +0.001 / +0.015 | 0.021 |
-| Verbatim BD-R 64099 | 24.0044 / 58.0086 | 23.9870 / 57.9880 | +0.017 / +0.021 | 0.023 |
+| Verbatim BD-R 64099（60 点） | 24.0044 / 58.0086 | 23.9870 / 57.9880 | +0.017 / +0.021 | 0.023 |
+| Verbatim BD-R 64099（120 点） | 23.9931 / 57.9956 | 23.9870 / 57.9880 | +0.006 / +0.008 | 0.018 |
 
 > **状态：实验性。** 仅支持 Windows（SPTI，.NET 8），仅支持单层 25 GB BD-R/BD-RE。
 > 目前只在一种光驱（HL-DT-ST BD-RE WH16NS40）上验证过；DVD/CD 不在范围内。
@@ -63,7 +64,7 @@ r = dn * bit / dtheta
 2. **按信噪比加权**：权重取 `(theta / (r*sigma_theta))^2`；
 3. **修剪圆均值**：先算圆均值，丢掉最远的 10% 再重算，抑制坏点；
 4. **周期一致性门限**：同一半径的角度之间，转速周期差超过 10% 就丢弃；
-5. **Theil–Sen 种子 + 3σ 剔除**：先按 LBA 排序，用全部点对的中位斜率做种子，再做加权最小二乘。
+5. **Theil–Sen 种子 + 离群裁剪**：先按 LBA 排序，用全部点对的中位斜率做种子；随后实际上是一个 0.18–0.30 mm 的固定裁剪（约 9–14σ），再做加权最小二乘。
 
 最终拟合 `r² = a + b*lba`，外推得到内外半径与平均轨距。
 
@@ -121,11 +122,30 @@ bluray-geometry-calibration fit --csv points.csv --json bd.json
 
 - 绝对精度约 **0.02 mm**（相对社区照片预设）；重复性约 0.01–0.02 mm；
 - 参考值是 DIS 的照片标定预设，**不是计量级真值**；
-- 三次轨距系数在 ~0.02 mm 噪声下不可辨识，默认输出 0；
+- 三次轨距系数在 ~0.02 mm 噪声下不可辨识：SE(c1)≈0.06，数据只能约束 |c|<3×10⁻³（1σ）；1e-5 只对应约 40 nm 形变，默认输出 0；
 - 有备用区的 BD-RE（usable < total）尚未把“数据区半径”和“可用扇区”分开处理；
 - BD-R 是写一次介质，仍需一张**已刻录**的盘才能测量；空白盘不可用；
 - 读时序依赖 FUA；光驱不支持时结果会被标 `suspect`；
 - 周期搜索范围 2–120 ms（约 1×–8× BD）。
+
+## 替代与补充方法（实验性）
+
+在半径拟合之外，新增了四条补充路线（详见 [docs/ALT_METHODS.md](docs/ALT_METHODS.md)）：
+
+```bat
+band    --drive E: --bands 20 --length 100000 --label session-A --json band-a.json
+band    --drive E: --speed 18000 --label 4x --json band-4x.json
+compare 2x.json 4x.json
+info    --drive E: --json media.json
+analyze band-a.json band-b.json 2x.json 4x.json --json summary.json
+```
+
+- `band`：顺序读连续带，直接给出**绝对绕圈数（winding）**，这才是刻图真正需要的量；
+- `--speed` / `compare`：判断半径变化是完成延迟偏置还是几何；
+- `info`：导出 INQUIRY、GET CONFIGURATION、READ DISC STRUCTURE、MODE SENSE 与 ATA SMART 尝试，主要是介质身份，不是半径；
+- `analyze`：分组均值、合并 σ、控制图与收缩估计。
+
+这些命令尚未在目标机上完成系统验证，首次使用请先跑小样本并检查 JSON。
 
 ## 与 DIS 三阶段标定的关系
 

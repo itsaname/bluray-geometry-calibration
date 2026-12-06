@@ -1,0 +1,158 @@
+# 替代与补充方法
+
+本文记录在“线性读时序已接近信息极限”之后，评估并实现的几条补充路线：连续带扫描、双速/双会话差分、MID 与多盘统计、MMC 侦察，以及数轨级测量（donor pickup）的可行性设计。
+
+## 0. 先修正指标：半径不是最终目标
+
+刻图真正需要的是 **LBA→角度映射 θ(N)**，它是无量纲的；半径拟合只是间接手段。
+
+```
+N_turns = L·N / (π(ri+ro)) ≈ 1.06×10⁵ 圈
+δθ[圈] ≈ N_turns · δ(ri+ro)/(ri+ro)
+```
+
+- 1 µm 的公共半径误差 ≈ **1.3 圈**；
+- 当前 0.02 mm ≈ **26 圈**；
+- 0.1% 的尺度误差 ≈ 36 圈。
+
+所以“半径和照片预设差 0.02 mm”并不等于“刻出来不歪”。后续验收应同时看 **winding 残差（圈）**，而不只是半径。
+
+## 1. 连续带扫描（已实现：`band`）
+
+### 原理
+
+不再跳读两个扇区，而是顺序读一整段连续扇区。设带内主轴周期为 `T`，顺序读的总耗时为 `elapsed`，则
+
+```
+θ_total = elapsed / T   （圈）
+r_band  = chunkBits·bit·T / (2π·meanChunkTime)
+```
+
+- `elapsed/T` 直接给出**绝对绕圈数**，不需要半径拟合；
+- 每个 chunk（默认 32 扇区）的完成时刻只用于求平均 chunk 时间，噪声被平均掉；
+- 带首、带尾各测一次 `T`，并报告周期漂移；漂移过大说明跨了速度区。
+
+### 用法
+
+```bat
+bluray-geometry-calibration band --drive E: --bands 20 --length 100000 ^
+  --label session-A --json band-a.json --csv band-a.csv
+```
+
+输出每段：起止 LBA、chunk 数、首尾周期、chunk 平均时间、实测/模型圈数、残差（圈）、实测/模型半径、周期漂移。
+
+### 预期
+
+- 每段约 0.3 GB，2× 下约 1 分钟；20 段约 7–10 分钟；
+- winding 残差目标 <0.1 圈；
+- band 平均半径精度约 10 µm 量级（取决于 chunk 计时抖动）。
+
+## 2. 双速 / 双会话差分（已实现：`--speed` + `compare`）
+
+```bat
+bluray-geometry-calibration band --drive E: --speed 9000  --label 2x --json 2x.json
+bluray-geometry-calibration band --drive E: --speed 18000 --label 4x --json 4x.json
+bluray-geometry-calibration compare 2x.json 4x.json
+```
+
+判读：
+
+- **半径随速度变** → 完成延迟/缓存偏差（系统项）；
+- **半径不变、winding 变** → 几何/形状问题；
+- 隔 1 小时再跑一次，可区分热漂移与盘片本身。
+
+`SET CD SPEED` 失败时会打印 SCSI 状态，不影响后续测量。
+
+## 3. MID、多盘统计与控制图（已实现：`info` + `analyze`）
+
+### 媒体侦察
+
+```bat
+bluray-geometry-calibration info --drive E: --json info.json
+```
+
+采集：
+
+- INQUIRY（厂商/型号/固件/序列号）、VPD 0x80；
+- GET CONFIGURATION（当前 profile，例如 0x0041 = BD-R、0x0043 = BD-RE）；
+- READ DISC STRUCTURE 格式 0x00 / 0x08 / 0x80 的原始字节与 SHA-256；
+- MODE SENSE page 0x3F；
+- ATA SMART READ DATA 尝试（USB 桥接常被拒绝，会记录状态）。
+
+这些数据主要提供 **LBA 范围、介质身份（MID/指纹）与批次键**，**不提供毫米级半径**；ADIP/wobble 信号不通过 SCSI 暴露，stock drive 无法读取。
+
+### 多盘统计
+
+```bat
+bluray-geometry-calibration analyze band-a.json band-b.json 2x.json 4x.json --json summary.json
+```
+
+输出：
+
+- 每组（label）均值、标准差；
+- 合并组内 σ 与组间 σ；
+- 简单正态–正态收缩估计（组均值向总均值收缩）；
+- 控制图：`|z|>3` 标为 out of control。
+
+它不能创造信息，但能把“会话漂移/批次差异”从拟合噪声里分离出来。
+
+## 4. MMC / vendor / ADIP / SMART 侦察结论
+
+| 项目 | 是否可用 | 几何信息 |
+|---|---|---|
+| INQUIRY / VPD | 是 | 无 |
+| GET CONFIGURATION | 是 | profile、特性 |
+| READ DISC STRUCTURE | 是 | LBA 范围、介质信息 |
+| MODE SENSE | 是 | 写保护、缓存等 |
+| ADIP/ATIP/wobble | **否**（信号不暴露） | 地址，无半径 |
+| Vendor 命令 | 依固件 | 通常只有抖动/伺服计数 |
+| ATA SMART | USB 桥接常失败 | 无径向量 |
+
+**结论**：stock drive 的可观测几何只有“通道位单位下的螺旋”，绝对毫米尺度必须外部锚定。
+
+## 5. Donor pickup 数轨（设计，不实现）
+
+目标：直接数出径向移动了多少条轨，得到 nm–亚 µm 级螺距/剖面。
+
+### 两条路线
+
+**A. 借用现成 BD 光驱的 TE 信号**
+
+- 打开光驱，找到 tracking error（TE）或 DPD 信号的测试点；
+- 用步进/压电平台做径向微动，同时用示波器/ADC 记录 TE 过零数；
+- `螺距 = 径向位移 / 过零数`；
+- 优点：不需要自建伺服；缺点：需要找到测试点，且不同固件/板型差异大。
+
+**B. Donor pickup + 自建伺服**
+
+- 元件：BD 拾音头（NA 0.85，405 nm）、激光驱动、四象限光电二极管、聚焦/循迹两轴 actuator、模拟前端、ADC/DAC（FPGA 或 Red Pitaya）、精密位移台；
+- 闭环聚焦与循迹，径向扫描时对 TE 计数；
+- 预期：数 1000 条轨、位移测量 1 µm 时，单轨分辨率约 nm；实际螺距精度 1–2%；
+- 工作量：数周；风险：BD 光学容差、聚焦捕获、0.1 mm 覆盖层。
+
+### BOM 粗估
+
+| 项 | 估价 |
+|---|---|
+| donor BD pickup | $20–50 |
+| 激光驱动/模拟前端 | $50–150 |
+| FPGA/Red Pitaya | $200–400 |
+| 精密位移台 | $200–1000 |
+| 隔振/结构件 | $100–300 |
+
+### 建议
+
+先做 **band scan + 一次平板/照片锚定**：成本低、当天可验证 winding 与尺度；donor pickup 只在确实需要“螺距剖面/nm 级”时再上。
+
+## 6. 排序与结论
+
+| 方案 | 增益 | 投入 | 状态 |
+|---|---|---|---|
+| band scan | 10²–10³×（对 winding） | 1–2 天 | **已实现** |
+| 双速/双会话 | 归因系统项 | 3 小时 | **已实现** |
+| MID + analyze | 批次先验/控制图 | 1 天 | **已实现** |
+| MMC 侦察 | ≈0，封口 | 2 小时 | **已实现** |
+| 平板锚定 | 尺度 1e-4 | 1–2 天 | 设计 |
+| donor pickup | nm 螺距剖面 | 数周 | 设计 |
+
+最后提醒：以上 band/info/analyze 均为实验性代码，尚未在目标机完成系统验证；首次使用请先跑小样本并检查 JSON 字段。

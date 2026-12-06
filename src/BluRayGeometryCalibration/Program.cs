@@ -17,6 +17,10 @@ internal static class Program
             return args[0] switch
             {
                 "calibrate" => Calibrate(args[1..]),
+                "band" => Band(args[1..]),
+                "info" => Info(args[1..]),
+                "analyze" => AnalyzeCommand(args[1..]),
+                "compare" => Compare(args[1..]),
                 "fit" => Fit(args[1..]),
                 "selftest" => SelfTest.Run(),
                 _ => Unknown(args[0]),
@@ -43,8 +47,23 @@ internal static class Program
 
             Usage:
               bluray-geometry-calibration calibrate --drive E: [options]
+              bluray-geometry-calibration band --drive E: [options]
+              bluray-geometry-calibration info --drive E: [--json out.json]
+              bluray-geometry-calibration analyze file.json... [--json out.json]
+              bluray-geometry-calibration compare a.json b.json
               bluray-geometry-calibration fit --csv points.csv [--sectors N] [--cubic] [--json out.json]
               bluray-geometry-calibration selftest
+
+            Band options:
+              --bands <n>          Number of bands (default 20)
+              --length <sectors>   Sectors per band (default 100000)
+              --chunk <sectors>    Sequential chunk size (default 32)
+              --start-frac <f>     First band position (default 0.02)
+              --end-frac <f>       Last band position (default 0.92)
+              --speed <kbps>       SET CD SPEED before scanning (0 = leave as is)
+              --label <text>       Session/media label used by analyze
+              --json <file>        Full result as JSON
+              --csv <file>         Per-band CSV
 
             Calibrate options:
               --drive <letter>     Optical drive, e.g. E: (required)
@@ -196,6 +215,135 @@ internal static class Program
         };
         File.WriteAllText(path, JsonSerializer.Serialize(document, new JsonSerializerOptions { WriteIndented = true }));
         Console.WriteLine("wrote " + path);
+    }
+
+    private static int AnalyzeCommand(string[] args)
+    {
+        var files = args.Where(a => !a.StartsWith("--", StringComparison.Ordinal)).ToList();
+        string? json = null;
+        for (int i = 0; i < args.Length; i++)
+            if (args[i] == "--json" && i + 1 < args.Length) json = args[i + 1];
+        if (files.Count == 0) throw new ArgumentException("analyze needs at least one result JSON");
+        var result = Analyze.Run(files);
+        Console.Write(Analyze.Render(result));
+        if (json is not null)
+        {
+            var options = new JsonSerializerOptions
+            {
+                WriteIndented = true,
+                PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+            };
+            File.WriteAllText(json, JsonSerializer.Serialize(result, options));
+            Console.WriteLine("wrote " + json);
+        }
+        return 0;
+    }
+
+    private static int Info(string[] args)
+    {
+        string? drive = null, json = null;
+        for (int i = 0; i < args.Length; i++)
+        {
+            switch (args[i])
+            {
+                case "--drive" when i + 1 < args.Length: drive = args[++i]; break;
+                case "--json" when i + 1 < args.Length: json = args[++i]; break;
+                default: throw new ArgumentException($"unknown option '{args[i]}'");
+            }
+        }
+        if (drive is null) throw new ArgumentException("--drive is required");
+        using var reader = SptiDrive.Open(drive);
+        var info = DriveInfo.Read(reader, line => Console.WriteLine("  " + line));
+        Console.WriteLine($"vendor={info.Vendor} product={info.Product} rev={info.Revision} " +
+                          $"profile=0x{info.CurrentProfile:X4} fua={info.SupportsFua} sectors={info.TotalSectors}");
+        foreach (var structure in info.Structures)
+            Console.WriteLine($"  {structure.Name}: {structure.Length} bytes sha256={structure.Sha256}");
+        if (json is not null)
+        {
+            var options = new JsonSerializerOptions
+            {
+                WriteIndented = true,
+                PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+            };
+            File.WriteAllText(json, JsonSerializer.Serialize(info, options));
+            Console.WriteLine("wrote " + json);
+        }
+        return 0;
+    }
+
+    private static int Band(string[] args)
+    {
+        string? drive = null, json = null, csv = null, label = "";
+        int bands = 20, length = 100_000, chunk = 32, speed = 0;
+        double start = 0.02, end = 0.92;
+        for (int i = 0; i < args.Length; i++)
+        {
+            switch (args[i])
+            {
+                case "--drive" when i + 1 < args.Length: drive = args[++i]; break;
+                case "--bands" when i + 1 < args.Length: bands = int.Parse(args[++i]); break;
+                case "--length" when i + 1 < args.Length: length = int.Parse(args[++i]); break;
+                case "--chunk" when i + 1 < args.Length: chunk = int.Parse(args[++i]); break;
+                case "--start-frac" when i + 1 < args.Length: start = double.Parse(args[++i]); break;
+                case "--end-frac" when i + 1 < args.Length: end = double.Parse(args[++i]); break;
+                case "--speed" when i + 1 < args.Length: speed = int.Parse(args[++i]); break;
+                case "--label" when i + 1 < args.Length: label = args[++i]; break;
+                case "--json" when i + 1 < args.Length: json = args[++i]; break;
+                case "--csv" when i + 1 < args.Length: csv = args[++i]; break;
+                default: throw new ArgumentException($"unknown option '{args[i]}'");
+            }
+        }
+        if (drive is null) throw new ArgumentException("--drive is required");
+        using var reader = SptiDrive.Open(drive);
+        if (speed > 0 && !reader.SetSpeed((ushort)speed))
+            Console.Error.WriteLine($"warning: SET CD SPEED {speed} kB/s failed (status {reader.LastStatus})");
+        var profile = DiscProfile.BluRay(reader.Capacity);
+        var result = BandScan.Run(reader, profile, bands, length, chunk, start, end, speed, label,
+            line => Console.WriteLine("  " + line));
+        Console.WriteLine($"bands={result.Bands.Count} meanResidual={result.MeanResidualTurns:F4} turns " +
+                          $"maxAbs={result.MaxAbsResidualTurns:F4} meanRadiusDelta={result.MeanRadiusDeltaMm:F4} mm " +
+                          $"maxAbs={result.MaxAbsRadiusDeltaMm:F4} mm");
+        var options = new JsonSerializerOptions
+        {
+            WriteIndented = true,
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        };
+        if (json is not null)
+        {
+            File.WriteAllText(json, JsonSerializer.Serialize(result, options));
+            Console.WriteLine("wrote " + json);
+        }
+        if (csv is not null)
+        {
+            using var writer = new StreamWriter(csv);
+            writer.WriteLine("startLba,endLba,chunks,periodStartMs,periodEndMs,periodDriftPercent,meanChunkMs,measuredTurns,modelTurns,residualTurns,measuredRadiusMm,modelRadiusMm");
+            foreach (var band in result.Bands)
+                writer.WriteLine($"{band.StartLba},{band.EndLba},{band.Chunks},{band.PeriodStartMs:F4},{band.PeriodEndMs:F4},{band.PeriodDriftPercent:F3},{band.MeanChunkMs:F5},{band.MeasuredTurns:F6},{band.ModelTurns:F6},{band.ResidualTurns:F6},{band.MeasuredRadiusMm:F6},{band.ModelRadiusMm:F6}");
+            Console.WriteLine("wrote " + csv);
+        }
+        return 0;
+    }
+
+    private static int Compare(string[] args)
+    {
+        if (args.Length < 2) throw new ArgumentException("compare needs two band JSON files");
+        using var a = JsonDocument.Parse(File.ReadAllText(args[0]));
+        using var b = JsonDocument.Parse(File.ReadAllText(args[1]));
+        static double Value(JsonDocument doc, string name)
+            => doc.RootElement.TryGetProperty(name, out var value) ? value.GetDouble() : double.NaN;
+        static string Label(JsonDocument doc, string fallback)
+            => doc.RootElement.TryGetProperty("label", out var value) && !string.IsNullOrEmpty(value.GetString())
+                ? value.GetString()! : fallback;
+        double ar = Value(a, "meanResidualTurns"), br = Value(b, "meanResidualTurns");
+        double ad = Value(a, "meanRadiusDeltaMm"), bd = Value(b, "meanRadiusDeltaMm");
+        Console.WriteLine($"A={Label(a, args[0])}: residual={ar:F4} turns radiusDelta={ad:F4} mm");
+        Console.WriteLine($"B={Label(b, args[1])}: residual={br:F4} turns radiusDelta={bd:F4} mm");
+        Console.WriteLine($"delta: residual={br - ar:+0.0000;-0.0000} turns, radius={bd - ad:+0.0000;-0.0000} mm");
+        if (Math.Abs(bd - ad) > 0.005)
+            Console.WriteLine("interpretation: radius changes with the condition -> completion-latency/systematic bias");
+        else
+            Console.WriteLine("interpretation: radius stable -> difference is winding/geometry, not latency");
+        return 0;
     }
 
     private static void WriteCsv(CalibrationResult result, string path)

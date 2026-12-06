@@ -42,15 +42,43 @@ public sealed class SptiDrive : ITimedReadDrive, IDisposable
         if (!ReadCapacity(handle, out uint lastLba, out _))
             throw new IOException("No readable media.");
         var probe = new byte[2048];
-        bool fua = ReadSectors(handle, 0x1000, 1, true, probe, out _);
+        bool fua = ReadSectors(handle, 0x1000, 1, true, probe, out _, out _);
         return new SptiDrive(handle, lastLba + 1, fua);
     }
 
     public bool TryRead(uint lba, out double completionNs, out string error)
     {
         var buffer = new byte[2048];
-        bool ok = ReadSectors(_handle, lba, 1, _fua, buffer, out completionNs);
+        bool ok = ReadSectors(_handle, lba, 1, _fua, buffer, out completionNs, out byte status);
+        LastStatus = status;
         error = ok ? "" : "read failed";
+        return ok;
+    }
+
+    public byte LastStatus { get; private set; }
+
+    public bool TryReadBlocks(uint lba, ushort blocks, byte[] buffer, out double completionNs)
+    {
+        bool ok = ReadSectors(_handle, lba, blocks, _fua, buffer, out completionNs, out byte status);
+        LastStatus = status;
+        return ok;
+    }
+
+    public bool SetSpeed(ushort kbps)
+    {
+        var cdb = new byte[12];
+        cdb[0] = 0xBB; // SET CD SPEED
+        cdb[2] = (byte)(kbps >> 8);
+        cdb[3] = (byte)kbps;
+        bool ok = Send(_handle, cdb, 12, Array.Empty<byte>(), false, out _, out byte status);
+        LastStatus = status;
+        return ok;
+    }
+
+    public bool ScsiIn(byte[] cdb, int cdbLength, byte[] data)
+    {
+        bool ok = Send(_handle, cdb, cdbLength, data, true, out _, out byte status);
+        LastStatus = status;
         return ok;
     }
 
@@ -90,14 +118,14 @@ public sealed class SptiDrive : ITimedReadDrive, IDisposable
         var data = new byte[8];
         var cdb = new byte[16];
         cdb[0] = 0x25; // READ CAPACITY(10)
-        if (!Send(handle, cdb, data, true, out _)) return false;
+        if (!Send(handle, cdb, 10, data, true, out _, out _)) return false;
         lastLba = (uint)(data[0] << 24 | data[1] << 16 | data[2] << 8 | data[3]);
         blockSize = (uint)(data[4] << 24 | data[5] << 16 | data[6] << 8 | data[7]);
         return true;
     }
 
     private static bool ReadSectors(SafeFileHandle handle, uint lba, ushort blocks, bool fua,
-        byte[] buffer, out double completionNs)
+        byte[] buffer, out double completionNs, out byte status)
     {
         var cdb = new byte[16];
         cdb[0] = 0x28; // READ(10)
@@ -108,10 +136,11 @@ public sealed class SptiDrive : ITimedReadDrive, IDisposable
         cdb[5] = (byte)lba;
         cdb[7] = (byte)(blocks >> 8);
         cdb[8] = (byte)blocks;
-        return Send(handle, cdb, buffer, true, out completionNs);
+        return Send(handle, cdb, 10, buffer, true, out completionNs, out status);
     }
 
-    private static bool Send(SafeFileHandle handle, byte[] cdb, byte[] data, bool dataIn, out double completionNs)
+    private static bool Send(SafeFileHandle handle, byte[] cdb, int cdbLength, byte[] data,
+        bool dataIn, out double completionNs, out byte status)
     {
         const int senseLength = 32;
         int structSize = Marshal.SizeOf<SptDirect>();
@@ -123,7 +152,7 @@ public sealed class SptiDrive : ITimedReadDrive, IDisposable
             var spt = new SptDirect
             {
                 Length = (ushort)structSize,
-                CdbLength = 10,
+                CdbLength = (byte)cdbLength,
                 SenseInfoLength = senseLength,
                 DataIn = (byte)(dataIn ? 1 : 0),
                 DataTransferLength = (uint)data.Length,
@@ -138,8 +167,9 @@ public sealed class SptiDrive : ITimedReadDrive, IDisposable
                 pointer, (uint)buffer.Length, out _, IntPtr.Zero);
             // Timestamp immediately after the ioctl returns, before any marshalling work.
             completionNs = Stopwatch.GetTimestamp() * 1e9 / Stopwatch.Frequency;
-            if (!ok) return false;
-            return Marshal.PtrToStructure<SptDirect>(pointer).ScsiStatus == 0;
+            if (!ok) { status = 0xFF; return false; }
+            status = Marshal.PtrToStructure<SptDirect>(pointer).ScsiStatus;
+            return status == 0;
         }
         finally
         {

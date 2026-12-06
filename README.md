@@ -121,23 +121,12 @@ Reference: the community photo-calibrated preset for the Verbatim BD-RE 43614
 
 | Configuration | inner (mm) | outer (mm) | inner error | outer error | RMS (mm) |
 |---|---|---|---|---|---|
-| 60 points / 6 angles, parent impl, run 1 | 23.9768 | 57.9852 | −0.010 | −0.004 | 0.055 |
-| 60 points / 6 angles, parent impl, run 2 | 23.9739 | 57.9916 | −0.013 | +0.003 | 0.059 |
-| 60 points / 6 angles, parent impl, control | 23.9727 | 57.9893 | −0.015 | +0.001 | 0.058 |
-| 120 points / 4 angles, parent impl | 24.0103 | 58.0174 | +0.023 | +0.029 | 0.052 |
-| 120 points / 6 angles, parent impl | 24.0207 | 57.9983 | +0.033 | +0.010 | 0.053 |
-| 128 points / 8 angles, parent impl | 24.0250 | 58.0013 | +0.038 | +0.013 | 0.053 |
-| **this standalone CLI, 60 targets, 59 accepted** | **23.9885** | **58.0040** | **+0.001** | **+0.015** | 0.021 |
+| **60 targets / 6 angles, 59 accepted** | **23.9885** | **58.0040** | **+0.001** | **+0.015** | 0.021 |
 
-The first six rows come from the parent development harness (DiscImageStudio integration);
-the last row is this project. Its geometry is reproducible from the committed CSV:
-`bluray-geometry-calibration fit --csv examples/verbatim-43614-points.csv` returns the same numbers.
-
-**60 points / 6 angles is the sweet spot** (20–25 minutes on the tested drive): absolute agreement with the reference
-is ≤ 0.02 mm in this project's validation run (+0.001 / +0.015 mm). More points fit their own data slightly better but shift the inner radius by
-+0.03…0.04 mm; shuffling the order does not change that, so it is a model/sampling effect of the
-constant-pitch fit, not thermal drift. Beyond six angles there is no gain; 4→6 improves the
-outer radius, 6→8 does not.
+This is the only BD-RE configuration measured with the current code; it is reproducible from the
+committed CSV (`bluray-geometry-calibration fit --csv examples/verbatim-43614-points.csv`).
+Earlier tables quoted a "parent implementation" with 60/120/128 points; those runs predate the
+1/N-turn angular-sampling fix and must not be used for point-count conclusions.
 
 ### BD-R cross-check
 
@@ -148,8 +137,32 @@ Same drive, Verbatim BD-R 64099, full-disc burn; reference preset
 |---|---|---|---|---|---|
 | 12 targets / 4 angles (quick) | 24.0010 | 58.0121 | +0.014 | +0.024 | 0.020 |
 | 60 targets / 6 angles, 58 accepted | 24.0044 | 58.0086 | +0.017 | +0.021 | 0.023 |
+| **120 targets / 6 angles, 118 accepted** | **23.9931** | **57.9956** | **+0.006** | **+0.008** | 0.018 |
 
-The BD-R path therefore works with the same code and the same accuracy band as BD-RE.
+With the corrected angular sampling, 120 points did **not** shift the inner radius; on BD-R it
+improved both endpoints and the residual. The earlier "+0.03…0.04 mm point-count shift" is
+withdrawn. Angles beyond six were not re-tested; 128/8 is still pending.
+
+## Alternative methods
+
+Experimental commands that go beyond the radius fit:
+
+```bat
+band   --drive E: --bands 20 --length 100000 --label session-A --json band-a.json
+band   --drive E: --speed 18000 --label 4x --json band-4x.json
+compare 2x.json 4x.json
+info   --drive E: --json media.json
+analyze band-a.json band-b.json 2x.json 4x.json --json summary.json
+```
+
+- `band` reads contiguous bands and reports **absolute winding (turns)**, not just radius; that is
+  the quantity a burn actually needs. See [docs/ALT_METHODS.md](docs/ALT_METHODS.md).
+- `--speed` / `compare` separate completion-latency bias from geometry.
+- `info` dumps INQUIRY, GET CONFIGURATION, READ DISC STRUCTURE, MODE SENSE and an ATA SMART attempt;
+  most of it is media identity, not radii.
+- `analyze` computes per-group means, pooled sigma, a control chart and a shrinkage estimate.
+
+These are experimental and need validation on the target drive before being trusted.
 
 ## Build and run
 
@@ -193,17 +206,22 @@ disc is rejected. The tool never writes to the disc.
   1x rates (66.0/36.0 Mbps); the 0.098 % gap to 30,066.75 is consistent with the rounded
   36 Mbps specification and run-in/out, so it is not a competing absolute scale. Without an independent reference, absolute accuracy is
   ~0.01–0.05 mm.
-- The 3-sigma cut is capped at 0.30 mm, runs only with at least 12 points and never trims
-  below 9. Results are flagged `suspect` when fewer than 12 points survive or more than 25 %
-  are rejected.
+- The outlier cut is effectively 0.18–0.30 mm, i.e. roughly 9–14 sigma at the observed
+  0.02 mm residual, not a literal 3-sigma cut. It runs only with at least 12 points and never
+  trims below 9; results are flagged `suspect` when fewer than 12 points survive or more than
+  25 % are rejected.
 - Reads require FUA. If the drive does not support it, the result is marked `suspect` and a
   warning is printed, because cached reads break the completion-time assumption.
 - The period search covers 2–120 ms (about 1x–8x BD).
-- **Cubic pitch** coefficients are not identifiable at this noise level. With ~0.05 mm point
-  scatter, a real disc's ~1e-5 coefficients change the radius by < 0.001 mm; fits run to the
-  coefficient bounds; the unweighted residual is only marginally better (0.0537 vs 0.0540 mm),
-  so the coefficients carry no physical meaning. Use `--cubic` only for discs with strong pitch
-  variation or much lower-noise data.
+- **Cubic pitch** coefficients are not identifiable at this noise level. With ~0.02 mm point
+  scatter the fitted standard error is SE(c1) ≈ 0.06, SE(c2) ≈ 0.13, SE(c3) ≈ 0.09; a 3-sigma
+  detection of 1e-5 would need nanometre-level points or ~1e10 samples. The data only bound
+  |c| < 3e-3 (1 sigma), i.e. constant pitch to ~0.3 %. Cubic fits run to the ±1e-3 clamps and
+  their weighted residual is worse (60 points: 0.0266 vs 0.0212; 120 points: 0.0209 vs 0.0181).
+  The earlier "unweighted cubic worse than linear" comparison was the wrong metric: unweighted
+  linear is 0.0271, so the cubic is only a non-significant 3 % better. At 1e-5 the radius effect
+  is ~40 nm; format pitch tolerance is ~1 %. Use a penalised monotone pitch profile if a shape
+  model is really needed.
 - **Single-layer 25 GB only.** `DiscProfile.BluRay` accepts 11,000,000–12,219,392 sectors
   (32-aligned); anything else is rejected rather than silently mis-scaled.
 - **BD-R** was verified on a full-disc Verbatim 64099 burn (errors +0.017 / +0.021 mm);
