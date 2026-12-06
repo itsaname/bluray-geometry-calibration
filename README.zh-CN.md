@@ -41,7 +41,7 @@ inner=23.9885 mm outer=58.0040 mm pitch=0.3201 um rms=0.0212 mm points=59 suspec
 
 ## 原理
 
-完整推导（编号公式、误差预算、假设）见英文文档 [docs/DERIVATION.md](docs/DERIVATION.md)。核心只有一步：
+完整推导（编号公式、误差预算、假设）见中文文档 [docs/DERIVATION.zh-CN.md](docs/DERIVATION.zh-CN.md)（英文：[DERIVATION.md](DERIVATION.md)）。核心只有一步：
 
 对相隔 `dn` 个通道位的两次读取，盘转过的角度是
 
@@ -72,7 +72,7 @@ r = dn * bit / dtheta
 工具可以直接生成 DIS 的 schema v4 预设，并合并进用户预设文件：
 
 ```bat
-bd-read-timing calibrate --drive E: ^
+bluray-geometry-calibration calibrate --drive E: ^
   --dis-merge "%LOCALAPPDATA%\DiscImageStudio\disc-presets.json"
 ```
 

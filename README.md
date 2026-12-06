@@ -78,7 +78,7 @@ sectors converts completion-time differences into an angle, and hence into a rad
 ## Method
 
 The full derivation (numbered equations, error budget, assumptions) is in
-[docs/DERIVATION.md](docs/DERIVATION.md).
+[docs/DERIVATION.md](docs/DERIVATION.md) (Chinese: [DERIVATION.zh-CN.md](docs/DERIVATION.zh-CN.md)).
 
 ### Local phase slope
 
