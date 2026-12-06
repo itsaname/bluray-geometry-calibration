@@ -1,0 +1,152 @@
+# bluray-geometry-calibration
+
+[English](README.md) | **简体中文**
+
+**无需相机的蓝光光盘几何标定：用光驱自身的读取完成时刻，测量螺旋的内半径、外半径与轨距。**
+
+不需要拍照，不需要跟踪误差测量硬件，也不需要专门的标定图案——只要一张**已刻录、可读**、覆盖测量范围的盘。
+
+在测试过的盘片上，与社区照片标定预设的对比：
+
+| 光盘 | 本工具（内 / 外，mm） | 参考预设（mm） | 误差 | RMS |
+|---|---|---|---|---|
+| Verbatim BD-RE 43614 | 23.9885 / 58.0040 | 23.9872 / 57.9888 | +0.001 / +0.015 | 0.021 |
+| Verbatim BD-R 64099 | 24.0044 / 58.0086 | 23.9870 / 57.9880 | +0.017 / +0.021 | 0.023 |
+
+> **状态：实验性。** 仅支持 Windows（SPTI，.NET 8），仅支持单层 25 GB BD-R/BD-RE。
+> 目前只在一种光驱（HL-DT-ST BD-RE WH16NS40）上验证过；DVD/CD 不在范围内。
+> 用于生产介质前请先阅读“限制”一节。
+
+## 快速开始
+
+需要 Windows、.NET 8 SDK、**管理员权限**的终端，以及一张已刻录的盘（2%–92% 容量范围内有可读数据）。
+
+```bat
+git clone <本仓库地址>
+cd bluray-geometry-calibration
+dotnet build -c Release
+
+rem 不需要光驱的自检
+dotnet run -c Release --project src\BluRayGeometryCalibration -- selftest
+
+rem 完整标定（默认 60 个半径 × 6 个角度，约 20–25 分钟）
+dotnet run -c Release --project src\BluRayGeometryCalibration -- calibrate --drive E: --json bd.json
+```
+
+输出示例：
+
+```
+inner=23.9885 mm outer=58.0040 mm pitch=0.3201 um rms=0.0212 mm points=59 suspect=False
+```
+
+## 原理
+
+完整推导（编号公式、误差预算、假设）见英文文档 [docs/DERIVATION.md](docs/DERIVATION.md)。核心只有一步：
+
+对相隔 `dn` 个通道位的两次读取，盘转过的角度是
+
+```
+dtheta = dn * bit / r
+```
+
+所以
+
+```
+r = dn * bit / dtheta
+```
+
+这里的 `bit` 是通道位长。这个式子**只在局部成立**：两次读取只隔 32 或 64 个扇区，转速周期相同，完成时刻的公共偏移会在差值中抵消。这正是它能在 CLV/ZCLV 光驱上工作的原因——跨半径的绝对相位阶梯在蓝光上不成立。
+
+在此基础上做了几件事：
+
+1. **多角度平均**：每个半径在**同一圈内**取 6 个相隔 1/6 圈的位置，偏心与每转一次的径向跳动会相互抵消；
+2. **按信噪比加权**：权重取 `(theta / (r*sigma_theta))^2`；
+3. **修剪圆均值**：先算圆均值，丢掉最远的 10% 再重算，抑制坏点；
+4. **周期一致性门限**：同一半径的角度之间，转速周期差超过 10% 就丢弃；
+5. **Theil–Sen 种子 + 3σ 剔除**：先按 LBA 排序，用全部点对的中位斜率做种子，再做加权最小二乘。
+
+最终拟合 `r² = a + b*lba`，外推得到内外半径与平均轨距。
+
+## 与 DiscImageStudio（DIS）集成
+
+工具可以直接生成 DIS 的 schema v4 预设，并合并进用户预设文件：
+
+```bat
+bd-read-timing calibrate --drive E: ^
+  --dis-merge "%LOCALAPPDATA%\DiscImageStudio\disc-presets.json"
+```
+
+（程序名以实际构建产物为准：`bluray-geometry-calibration.exe`。）
+
+- **自动备份**：合并前会在同目录生成带时间戳的 `.bak`；
+- **保留已有预设**：只替换同 `id` 的条目，CD/DVD/BD 其他预设不动；
+- 写完**重启 DIS** 才能在预设列表看到；
+- 也可以只用 `--dis-preset bd-preset.json` 生成独立文件，再手动合并。
+
+写入的字段与 DIS 内置预设完全一致：
+
+| 字段 | 取值 |
+|---|---|
+| `innerRadiusMm` / `outerRadiusMm` | 拟合结果 |
+| `totalSectors` / `usableSectors` | 读取到的容量（无备用区盘两者相同） |
+| `invertMapping` | `false` |
+| `pitchLinear/Quadratic/Cubic` | `0`（恒定螺距是已验证模型） |
+
+注意：合并需要写 `%LOCALAPPDATA%`，请确保提权后的用户与运行 DIS 的用户一致。
+
+## 参数
+
+| 参数 | 默认 | 说明 |
+|---|---|---|
+| `--drive <盘符>` | 必填 | 例如 `E:` |
+| `--points <n>` | 60 | 沿半径取多少个目标点 |
+| `--angles <n>` | 6 | 每个半径取多少个角度（同一圈内 1/n 圈间隔） |
+| `--reps <n>` | 16 | 每个角度测多少对读 |
+| `--max-frac <f>` | 0.92 | 测到容量的百分比；部分刻录的盘可调低 |
+| `--cubic` | 关闭 | 额外拟合三次轨距（实验性，通常不可辨识） |
+| `--json <file>` | — | 完整结果 JSON |
+| `--csv <file>` | — | 实测点 `(LBA, 半径, 权重)` |
+| `--dis-preset <file>` | — | 输出 DIS schema v4 预设文档 |
+| `--dis-merge <file>` | — | 合并进 DIS `disc-presets.json`（自动备份） |
+
+离线重拟合：
+
+```bat
+bluray-geometry-calibration fit --csv points.csv --json bd.json
+```
+
+`fit` 使用确定性算法，同一份 CSV 会得到与 `calibrate` 一致的结果；示例见 `examples/`。
+
+## 实测精度与限制
+
+- 绝对精度约 **0.02 mm**（相对社区照片预设）；重复性约 0.01–0.02 mm；
+- 参考值是 DIS 的照片标定预设，**不是计量级真值**；
+- 三次轨距系数在 ~0.02 mm 噪声下不可辨识，默认输出 0；
+- 有备用区的 BD-RE（usable < total）尚未把“数据区半径”和“可用扇区”分开处理；
+- BD-R 是写一次介质，仍需一张**已刻录**的盘才能测量；空白盘不可用；
+- 读时序依赖 FUA；光驱不支持时结果会被标 `suspect`；
+- 周期搜索范围 2–120 ms（约 1×–8× BD）。
+
+## 与 DIS 三阶段标定的关系
+
+DIS 的粗标 → 边界 → 精标，最终写入预设的几何是：内外半径、轨距三次项、容量/可用扇区、极性。
+
+本工具在**几何结果**上等价：内外半径 + 平均轨距，精度 0.02 mm，一次读取即可，不需要三次刻盘和拍照。
+
+但它**不能完全替代整个流程**：
+
+- 不测量三次轨距项；
+- 不区分可用扇区与数据区（备用区盘）；
+- 不提供“刻出来、拍照、确认图案贴合”的视觉验证。
+
+建议：用本工具给出几何参数，保留**一次**验收刻录与目视检查；若盘片螺距起伏明显或需要 <0.01 mm，再用 DIS 精标的照片拟合补足。
+
+## 许可与归属
+
+GPL-3.0。方法与实现参考了：
+
+- [disc-probe](https://github.com/Ashley-QwQ/disc-probe)（GPL-3.0-or-later）
+- [Discratcher](https://github.com/POPCORNBOOM/Discratcher)（GPL-3.0）
+- [DiscImageStudio](https://github.com/JiaFeiMiao-K-Cat/DiscImageStudio)（GPL-3.0）
+
+详见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。

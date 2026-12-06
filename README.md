@@ -1,5 +1,7 @@
 # bluray-geometry-calibration
 
+**English** | [简体中文](README.zh-CN.md)
+
 ![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)
 
 **Camera-free Blu-ray geometry calibration from drive read timing.**
