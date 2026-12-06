@@ -72,6 +72,7 @@ internal static class Program
               --reps <n>           Read pairs per block (default 16)
               --max-frac <f>       Fraction of the disc to measure (default 0.92)
               --cubic              Also fit cubic pitch coefficients (experimental)
+              --profile <file>     Write a penalised pitch profile (fit command)
               --json <file>        Write full result as JSON
               --csv <file>         Write measured (LBA, radius, weight) points
               --dis-preset <file>  Write a DIS schema-v4 preset document
@@ -122,7 +123,7 @@ internal static class Program
 
     private static int Fit(string[] args)
     {
-        string? csv = null, json = null, disPreset = null, disMerge = null;
+        string? csv = null, json = null, disPreset = null, disMerge = null, profilePath = null;
         uint sectors = 12_219_392;
         bool cubic = false;
         for (int i = 0; i < args.Length; i++)
@@ -133,6 +134,7 @@ internal static class Program
                 case "--json" when i + 1 < args.Length: json = args[++i]; break;
                 case "--dis-preset" when i + 1 < args.Length: disPreset = args[++i]; break;
                 case "--dis-merge" when i + 1 < args.Length: disMerge = args[++i]; break;
+                case "--profile" when i + 1 < args.Length: profilePath = args[++i]; break;
                 case "--sectors" when i + 1 < args.Length: sectors = uint.Parse(args[++i]); break;
                 case "--cubic": cubic = true; break;
                 default: throw new ArgumentException($"unknown option '{args[i]}'");
@@ -157,6 +159,18 @@ internal static class Program
         Print(result);
         if (json is not null) WriteJson(result, profile, json);
         WriteDis(result, profile, disPreset, disMerge);
+        if (profilePath is not null)
+        {
+            var pitch = PitchProfile.Run(result.Points, profile);
+            var profileOptions = new JsonSerializerOptions
+            {
+                WriteIndented = true,
+                PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+            };
+            File.WriteAllText(profilePath, JsonSerializer.Serialize(pitch, profileOptions));
+            Console.WriteLine($"pitch profile: lambda={pitch.Lambda} rms={pitch.RmsMm:F4} mm " +
+                              $"linearRms={pitch.LinearRmsMm:F4} mm wrote {profilePath}");
+        }
         return result.Suspect ? 5 : 0;
     }
 
@@ -183,6 +197,8 @@ internal static class Program
         Console.WriteLine($"inner={result.InnerRadiusMm:F4} mm outer={result.OuterRadiusMm:F4} mm " +
                           $"pitch={result.PitchUm:F4} um rms={result.RmsResidualMm:F4} mm " +
                           $"points={result.Points.Count} suspect={result.Suspect}");
+        Console.WriteLine($"se(inner)={result.InnerStdErrMm:F5} mm se(outer)={result.OuterStdErrMm:F5} mm " +
+                          $"chi2/dof={result.ReducedChiSquare:F2} unweightedRms={result.UnweightedRmsMm:F4} mm");
         if (result.Cubic is { } fit)
             Console.WriteLine($"cubic: inner={fit.InnerMm:F4} outer={fit.OuterMm:F4} " +
                               $"c1={fit.Linear:E4} c2={fit.Quadratic:E4} c3={fit.Cubic:E4} rms={fit.RmsMm:F4} mm");
@@ -199,6 +215,10 @@ internal static class Program
             outerRadiusMm = result.OuterRadiusMm,
             pitchUm = result.PitchUm,
             rmsResidualMm = result.RmsResidualMm,
+            innerStdErrMm = result.InnerStdErrMm,
+            outerStdErrMm = result.OuterStdErrMm,
+            reducedChiSquare = result.ReducedChiSquare,
+            unweightedRmsMm = result.UnweightedRmsMm,
             suspect = result.Suspect,
             cubic = result.Cubic is { } c
                 ? new

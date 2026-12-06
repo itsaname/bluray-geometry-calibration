@@ -11,6 +11,10 @@ public sealed record CalibrationResult(
     double OuterRadiusMm,
     double PitchUm,
     double RmsResidualMm,
+    double InnerStdErrMm,
+    double OuterStdErrMm,
+    double ReducedChiSquare,
+    double UnweightedRmsMm,
     bool Suspect,
     IReadOnlyList<CalibrationPoint> Points,
     CubicPitchFit.Fit? Cubic);
@@ -130,7 +134,11 @@ public static class SlopeCalibration
         double pitchUm = fit.B * Math.PI / (profile.SectorBits * profile.BitMm) * 1000;
         bool suspect = fit.RmsMm > 0.15 || fit.Kept < 12 || fit.Kept < 0.75 * fit.Input;
         CubicPitchFit.Fit? cubicFit = cubic ? CubicPitchFit.FitPoints(points, profile) : null;
-        return new(inner, outer, pitchUm, fit.RmsMm, suspect, points, cubicFit);
+        double seInner = inner > 0 ? Math.Sqrt(Math.Max(0, fit.VarA)) / (2 * inner) : 0;
+        double varOuter2 = fit.VarA + (double)total * total * fit.VarB + 2 * total * fit.CovAb;
+        double seOuter = outer > 0 ? Math.Sqrt(Math.Max(0, varOuter2)) / (2 * outer) : 0;
+        return new(inner, outer, pitchUm, fit.RmsMm, seInner, seOuter, fit.ReducedChi2,
+            fit.UnweightedRms, suspect, points, cubicFit);
     }
 
     private static (double Phase, double Sigma, double Coherence, double PeriodMs)? Measure(
@@ -227,8 +235,11 @@ public static class SlopeCalibration
         }
         return chosen;
     }
-    private static (double A, double B, double RmsMm, int Kept, int Input) RobustFit(
-        List<CalibrationPoint> points)
+    private sealed record FitStats(double A, double B, double RmsMm, double[] Residuals,
+        double Weight, int Kept, int Input, double VarA, double VarB, double CovAb,
+        double UnweightedRms, double ReducedChi2);
+
+    private static FitStats RobustFit(List<CalibrationPoint> points)
     {
         int input = points.Count;
         var current = points.OrderBy(p => p.Lba).ToList();
@@ -249,22 +260,23 @@ public static class SlopeCalibration
 
         for (int pass = 0; pass < 5; pass++)
         {
-            var (a, b, rms, residuals, _) = WeightedFit(current);
-            // A 3-sigma cut needs enough samples to estimate sigma.
-            if (current.Count < 12) return (a, b, rms, current.Count, input);
+            var fit = WeightedFit(current);
+            double a = fit.A, b = fit.B, rms = fit.RmsMm;
+            var residuals = fit.Residuals;
+            // The cut needs enough samples to estimate sigma.
+            if (current.Count < 12) return fit with { Kept = current.Count, Input = input };
             // Cap the cut: with several real outliers the rms itself is inflated, and
             // max(0.2, 3*rms) would then retain them.
             double limit = Math.Min(Math.Max(0.18, 3 * rms), 0.30);
             var kept = current.Where((_, i) => Math.Abs(residuals[i]) <= limit).ToList();
-            if (kept.Count < 9 || kept.Count == current.Count) return (a, b, rms, current.Count, input);
+            if (kept.Count < 9 || kept.Count == current.Count)
+                return fit with { Kept = current.Count, Input = input };
             current = kept;
         }
-        var final = WeightedFit(current);
-        return (final.A, final.B, final.RmsMm, current.Count, input);
+        return WeightedFit(current) with { Kept = current.Count, Input = input };
     }
 
-    private static (double A, double B, double RmsMm, double[] Residuals, double Weight)
-        WeightedFit(List<CalibrationPoint> points)
+    private static FitStats WeightedFit(List<CalibrationPoint> points)
     {
         double sw = 0, sx = 0, sy = 0, sxx = 0, sxy = 0;
         foreach (var point in points)
@@ -276,20 +288,34 @@ public static class SlopeCalibration
             sxx += point.Weight * x * x;
             sxy += point.Weight * x * y;
         }
+        double det = sw * sxx - sx * sx;
         double b = (sxy - sx * sy / sw) / (sxx - sx * sx / sw);
         double a = (sy - b * sx) / sw;
         var residuals = points.Select(p => p.RadiusMm - Math.Sqrt(Math.Max(0, a + b * p.Lba))).ToArray();
         // point.Weight is w_y for the r^2 regression; radius residuals need w_r = 4r^2*w_y.
-        double swr = 0, sum = 0;
+        double swr = 0, sum = 0, chi2 = 0, sumResidual2 = 0;
         for (int i = 0; i < points.Count; i++)
         {
             double predicted = Math.Sqrt(Math.Max(0, a + b * points[i].Lba));
             double wr = 4 * predicted * predicted * points[i].Weight;
+            double y = points[i].RadiusMm * points[i].RadiusMm;
             swr += wr;
             sum += wr * residuals[i] * residuals[i];
+            chi2 += points[i].Weight * Math.Pow(y - (a + b * points[i].Lba), 2);
+            sumResidual2 += residuals[i] * residuals[i];
         }
         double rms = Math.Sqrt(sum / swr);
-        return (a, b, rms, residuals, sw);
+        int dof = points.Count - 2;
+        double meanWeight = sw / points.Count;
+        double sigma2 = dof > 0 ? chi2 / dof : 1.0;
+        // Covariance of (a,b) for relative weights: sigma2 * inv(X'WX). Overall weight scale cancels.
+        double varA = sigma2 * sxx / det;
+        double varB = sigma2 * sw / det;
+        double covAb = -sigma2 * sx / det;
+        double reducedChi2 = dof > 0 && meanWeight > 0 ? chi2 / dof / meanWeight : 0;
+        double unweighted = points.Count > 0 ? Math.Sqrt(sumResidual2 / points.Count) : 0;
+        return new FitStats(a, b, rms, residuals, sw, points.Count, points.Count,
+            varA, varB, covAb, unweighted, reducedChi2);
     }
 
     private static double Median(List<double> values)

@@ -208,6 +208,46 @@ solved directly in `RobustFit`. The reported `rms` is the weighted residual
 rms = sqrt( sum w_i (r_i - sqrt(a + b*n_i))^2 / sum w_i ).             (20)
 ```
 
+### 9.1 Parameter uncertainty
+
+With weights treated as relative inverse variances, the weighted residual variance is
+
+```
+chi2 = sum w_i (y_i - a - b*n_i)^2,   sigma^2 = chi2/(n-2).            (20a)
+```
+
+The covariance of the slope and intercept is `sigma^2 (X'WX)^-1`; the overall weight scale
+cancels because `sigma^2` scales inversely. For the endpoints,
+
+```
+se(r_i) = se(a)/(2*r_i)
+var(r_o^2) = var(a) + N^2*var(b) + 2*N*cov(a,b)
+se(r_o) = sqrt(var(r_o^2))/(2*r_o).                                     (20b)
+```
+
+The code reports `se(inner)`, `se(outer)`, `chi2/dof` normalised to mean weight 1, and the
+unweighted RMS. `sigmaRad` is a per-sample phase sigma, not the standard error of the mean of
+`reps` pairs, so the absolute weight scale is not a calibrated inverse variance; the SEs are
+therefore model-based and should be read as lower bounds when the residuals are correlated.
+
+### 9.2 Penalised pitch profile
+
+Instead of three global coefficients, fit `r^2(n)` with a linear spline on `k` interior knots
+and a roughness penalty `lambda * sum c_j^2`. For each `lambda` on a grid, solve
+
+```
+(X'WX + lambda*P) beta = X'Wy,                                        (20c)
+```
+
+select `lambda` by GCV, and report
+
+```
+p(r) = (pi/L) * d(r^2)/dn,   se(p) from the covariance of beta.        (20d)
+```
+
+This is a profile with a standard-error band, not a claim of 1e-5 coefficients; it can detect
+percent-level steps.
+
 ## 10. Cubic pitch model
 
 The general model used by DiscImageStudio, and implemented independently in

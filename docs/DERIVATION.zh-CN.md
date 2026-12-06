@@ -190,6 +190,44 @@ b_seed = median_{i<j} (y_j - y_i) / (n_j - n_i).                       (18)
 rms = sqrt( sum w_i (r_i - sqrt(a + b*n_i))^2 / sum w_i ).             (20)
 ```
 
+### 9.1 参数不确定度
+
+把权重看作相对逆方差，加权残差方差为
+
+```
+chi2 = sum w_i (y_i - a - b*n_i)^2,   sigma^2 = chi2/(n-2).            (20a)
+```
+
+斜率和截距的协方差是 `sigma^2 (X'WX)^-1`；整体权重尺度会抵消，因为 `sigma^2` 反向缩放。
+端点误差为
+
+```
+se(r_i) = se(a)/(2*r_i)
+var(r_o^2) = var(a) + N^2*var(b) + 2*N*cov(a,b)
+se(r_o) = sqrt(var(r_o^2))/(2*r_o).                                     (20b)
+```
+
+代码输出 `se(inner)`、`se(outer)`、归一到平均权重 1 的 `chi2/dof`，以及未加权 RMS。`sigmaRad`
+是单样本相位标准差，不是 `reps` 对均值的标准误，所以绝对权重尺度不是严格标定的逆方差；
+残差相关时，这些标准误应视为下界。
+
+### 9.2 惩罚螺距样条
+
+不拟合三个全局系数，而是在 `k` 个内节点上对 `r^2(n)` 做线性样条，并加粗糙度惩罚
+`lambda * sum c_j^2`。对网格上的每个 `lambda` 解
+
+```
+(X'WX + lambda*P) beta = X'Wy,                                        (20c)
+```
+
+用 GCV 选 `lambda`，并输出
+
+```
+p(r) = (pi/L) * d(r^2)/dn,   se(p) 由 beta 的协方差给出.               (20d)
+```
+
+这是带误差带的剖面，而不是宣称 1e-5 的系数；它能检测百分比级的台阶。
+
 ## 10. 三次螺距模型
 
 DiscImageStudio 使用的通用模型（在 `SpiralGeometry.cs` 中独立实现）允许螺距随归一化半径变化：

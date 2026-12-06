@@ -206,6 +206,10 @@ disc is rejected. The tool never writes to the disc.
   1x rates (66.0/36.0 Mbps); the 0.098 % gap to 30,066.75 is consistent with the rounded
   36 Mbps specification and run-in/out, so it is not a competing absolute scale. Without an independent reference, absolute accuracy is
   ~0.01–0.05 mm.
+- Weights are relative inverse variances; overall scale cancels in the fit and in the
+  reported standard errors, which are computed from the weighted residual variance. `chi2/dof`
+  is normalised to mean weight 1. `sigmaRad` is a per-sample phase sigma, so the absolute scale
+  of the weights is not a calibrated inverse variance; treat the SEs as model-based.
 - The outlier cut is effectively 0.18–0.30 mm, i.e. roughly 9–14 sigma at the observed
   0.02 mm residual, not a literal 3-sigma cut. It runs only with at least 12 points and never
   trims below 9; results are flagged `suspect` when fewer than 12 points survive or more than
@@ -213,6 +217,12 @@ disc is rejected. The tool never writes to the disc.
 - Reads require FUA. If the drive does not support it, the result is marked `suspect` and a
   warning is printed, because cached reads break the completion-time assumption.
 - The period search covers 2–120 ms (about 1x–8x BD).
+- **Pitch profile** (experimental): `fit --csv points.csv --profile profile.json` fits a
+  penalised piecewise-linear `r^2(n)` (linear spline, GCV-selected roughness) and reports
+  `p(r)` with a standard-error band. It is the honest replacement for the cubic model: it can
+  detect percent-level steps without claiming unidentifiable coefficients. On the committed
+  data it reduces residual RMS from 0.0212 to 0.0176 mm (BD-RE) and 0.0181 to 0.0148 mm
+  (BD-R 120 points), while the fitted pitch stays flat at 0.3201/0.3200 um.
 - **Cubic pitch** coefficients are not identifiable at this noise level. With ~0.02 mm point
   scatter the fitted standard error is SE(c1) ≈ 0.06, SE(c2) ≈ 0.13, SE(c3) ≈ 0.09; a 3-sigma
   detection of 1e-5 would need nanometre-level points or ~1e10 samples. The data only bound
