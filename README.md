@@ -169,6 +169,15 @@ analyze band-a.json band-b.json 2x.json 4x.json --json summary.json
   most of it is media identity, not radii.
 - `analyze` computes per-group means, pooled sigma, a control chart and a shrinkage estimate.
 
+### Speed and session differential
+
+`calibrate --speed <kbps>` performs the same radius fit at a selected speed. On the 43614 B disc
+(20 points / 6 angles) the 1x/2x/4x inner radii were 23.9868 / 23.9980 / 23.9923 mm and the outer
+radii 58.0044 / 57.9982 / 57.9989 mm. Differences are ~5-11 um, the same order as the 8-11 um
+standard error of a 20-point run, and a 1x repeat moved the outer radius by 8.7 um. No
+reproducible speed trend is visible; the data bound any completion-latency bias to <~15 um.
+See `analysis/speed.md`.
+
 These are experimental and need validation on the target drive before being trusted.
 
 ## Build and run
