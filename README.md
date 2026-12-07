@@ -174,12 +174,12 @@ analyze band-a.json band-b.json 2x.json 4x.json --json summary.json
 
 ### Speed and session differential
 
-`calibrate --speed <kbps>` performs the same radius fit at a selected speed. On the 43614 B disc
-(20 points / 6 angles) the 1x/2x/4x inner radii were 23.9868 / 23.9980 / 23.9923 mm and the outer
-radii 58.0044 / 57.9982 / 57.9989 mm. Differences are ~5-11 um, the same order as the 8-11 um
-standard error of a 20-point run, and a 1x repeat moved the outer radius by 8.7 um. No
-reproducible speed trend is visible; the data bound any completion-latency bias to <~15 um.
-See `analysis/speed.md`.
+`calibrate --speed <kbps>` performs the same radius fit at a selected speed. At 60 points /
+12 angles on the 43614 B disc, two 1x runs gave inner errors +3.1 and +11.0 um (mean +7.1,
+repeat SD 5.6) and outer +8.0/+4.0 um (mean +6.0, repeat SD 2.8). One complete 4x run gave
++10.1/+4.1 um. The 4x-1x difference is +3.1 +- 8.8 um (inner) and -1.9 +- 5.5 um (outer),
+95 % CI, so it spans zero; the bias is below the session repeatability. A second 4x run hung
+on a READ and was abandoned. See `analysis/speed60.md`.
 
 These are experimental and need validation on the target drive before being trusted.
 

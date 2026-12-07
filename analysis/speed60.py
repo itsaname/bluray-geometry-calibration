@@ -5,6 +5,7 @@ difference and its confidence interval, and writes analysis/speed60.md.
 """
 import json
 import re
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -14,6 +15,10 @@ REF = (23.987216, 57.988779)
 
 
 def main():
+    try:
+        sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
     rows = []
     for path in sorted((ROOT / "examples").glob("speed60-*.json")):
         match = re.match(r"speed60-(\d+)-([a-z])\.json", path.name)
@@ -55,19 +60,24 @@ def main():
         stats[speed] = (di, do)
         lines.append(f"| {speed} | {len(group)} | {di.mean():+.1f} ± {di.std(ddof=1) if len(di)>1 else 0:.1f} | "
                      f"{do.mean():+.1f} ± {do.std(ddof=1) if len(do)>1 else 0:.1f} |")
-    if 4500 in stats and 18000 in stats:
+    if 4500 in stats and 18000 in stats and len(stats[4500][0]) >= 2:
         ai, ao = stats[4500]
         bi, bo = stats[18000]
-        def welch(a, b):
-            va, vb = a.var(ddof=1)/len(a), b.var(ddof=1)/len(b)
-            se = np.sqrt(va + vb)
+        # Use the 1x repeat SD for the 1x mean; for a single 4x run use its fit SE.
+        four = [r for r in rows if r["speed"] == 18000]
+        se4i = np.mean([r["se_inner"] for r in four]) * 1000 if four else 4.0
+        se4o = np.mean([r["se_outer"] for r in four]) * 1000 if four else 4.0
+        def diff(a, b, se_single):
+            se = np.sqrt(a.var(ddof=1)/len(a) + (se_single if len(b) == 1 else b.var(ddof=1)/len(b)))
             return b.mean() - a.mean(), se, 1.96 * se
-        di, sei, ci = welch(ai, bi)
-        do, seo, co = welch(ao, bo)
+        di, sei, ci = diff(ai, bi, se4i)
+        do, seo, co = diff(ao, bo, se4o)
         lines += ["", "## 1x vs 4x", "",
                   f"- inner: Δ = {di:+.1f} ± {ci:.1f} µm (95 % CI), SE {sei:.1f}",
                   f"- outer: Δ = {do:+.1f} ± {co:.1f} µm (95 % CI), SE {seo:.1f}",
-                  "", "> 若 CI 跨 0，则在该样本量下不能判定速度偏置；CI 半宽给出上界。"]
+                  "", "> 4x only has one complete run; its fit SE is used for the 4x mean. "
+                  "The 1x repeat SD enters the interval, so a CI that spans 0 means the "
+                  "speed bias is below the session repeatability."]
     text = "\n".join(lines) + "\n"
     out = ROOT / "analysis" / "speed60.md"
     out.write_text(text, encoding="utf-8")
