@@ -139,17 +139,21 @@ supplementary write-once check (reference 23.987042 / 57.987960 mm).
 | B, 180 targets / 6 angles, 177 accepted | 23.9920 | 57.9960 | +0.005 | +0.007 | 0.022 |
 | BD-R 64099, 60 targets / 6 angles | 24.0044 | 58.0086 | +0.017 | +0.021 | 0.023 |
 
-Disc A and disc B differ by 16 um at the inner radius, which is larger than either standard error;
-this session/disc systematic cannot be removed by more points. On disc B, 60 points with 12 angles (720 measurements) and 120 points with 6 angles (also 720)
-give the same ~6/7 um error, so the controlling variable is total measurements, not point count
-alone; 128/8 (1024) only improves to ~5 um. The statistical standard error falls as 1/sqrt(N)
-(see `analysis/point-count.json`), but the remaining few-um bias is common-mode. The BD-R 64099 row is a single supplementary test, not a matched
-point-count series.
+Disc A and disc B have almost identical inner errors (+1.3 um each); the ~16 um gap is between
+the 43614 discs and the BD-R 64099 (a different medium, one supplementary test). On disc B the
+endpoint errors are flat from 696 to 1062 accepted measurements (inner +5.7 +- 1.4, outer
++6.3 +- 1.8 um, run-level 95 %), but every post-360 run is a later disc-B session, so measurement
+count and session are confounded and the data do not establish 720 as a causal plateau. All 12
+endpoint errors are positive (sign test p = 4.9e-4), and inner/outer errors are anti-correlated
+(r = -0.85): this is a pitch/scale trade-off, not a scalar common-mode bias. The BD-R 64099 row is
+a single supplementary test, not a matched point-count series.
 
-A machine-readable plateau table is in `analysis/plateau.md` / `analysis/plateau.json`; the
-point-count bootstrap is in `analysis/point-count.json`. Total measurements, not point count
-alone, control the random part: 60x12 and 120x6 both use 720 measurements and both land at
-~6/7 um, while 128/8 (1024) only improves to ~5 um.
+A machine-readable plateau table is in `analysis/plateau.md` / `analysis/plateau.json`.
+Accepted-point counts are 59/59/58/118/128/177, i.e. 354/354/696/708/1024/1062 measurements,
+not the nominal 360/720/1080. The point-count bootstrap is in `analysis/point-count.json`; it
+resamples a fixed design without replacement, so its N^-1 slope is not a run-to-run 1/sqrt(N) law.
+Run-level standard errors do fall roughly as N^-0.55, but the absolute error is flat after 696
+measurements in these sessions.
 
 ## Alternative methods
 
@@ -177,10 +181,11 @@ analyze band-a.json band-b.json 2x.json 4x.json --json summary.json
 `calibrate --speed <kbps>` performs the same radius fit at a selected speed. At 60 points /
 12 angles on the 43614 B disc, two 1x runs gave inner errors +3.1 and +11.0 um (mean +7.1,
 repeat SD 5.6) and outer +8.0/+4.0 um (mean +6.0, repeat SD 2.8). One complete 4x run gave
-+10.1/+4.1 um. The 4x-1x difference is +3.1 +- 8.8 um (inner) and -1.9 +- 5.5 um (outer),
-95 % CI, so it spans zero; the bias is below the session repeatability. Two further 4x attempts hung
-in a READ (CPU idle, no result) and were abandoned, so the 4x repeat is missing for
-drive-level reasons. See `analysis/speed60.md`.
++10.1/+4.1 um. The 4x-1x difference is +3.1/-1.9 um; with n=1 at 4x and the 1x repeat SD
+(5.6/2.8) its 95 % interval is roughly +-15-20 um, not +-9/5.5. Two further 4x attempts hung in a
+READ (CPU idle, no result) and were abandoned, so the 4x sample is a single survivor and cannot
+bound typical 4x behaviour. The defensible statement is "no resolvable speed effect below
+~10-15 um", not "bias below 9/5.5 um". See `analysis/speed60.md`.
 
 These are experimental and need validation on the target drive before being trusted.
 
@@ -243,11 +248,13 @@ disc is rejected. The tool never writes to the disc.
   detect percent-level steps without claiming unidentifiable coefficients. On the committed
   data it reduces residual RMS from 0.0212 to 0.0176 mm (BD-RE) and 0.0181 to 0.0148 mm
   (disc B, 120 points), while the fitted pitch stays flat at 0.3201/0.3200 um.
-- **Cubic pitch** coefficients are not identifiable at this noise level. With ~0.02 mm point
-  scatter the fitted standard error is SE(c1) ≈ 0.06, SE(c2) ≈ 0.13, SE(c3) ≈ 0.09; a 3-sigma
-  detection of 1e-5 would need nanometre-level points or ~1e10 samples. The data only bound
-  |c| < 3e-3 (1 sigma), i.e. constant pitch to ~0.3 %. Cubic fits run to the ±1e-3 clamps and
-  their weighted residual is worse (60 points: 0.0266 vs 0.0212; 120 points: 0.0209 vs 0.0181).
+- **Cubic pitch** coefficients are not identifiable at this noise level. The local covariance
+  SE(c1) ≈ 0.05 is a boundary/collinearity artifact; a profile-likelihood / bootstrap analysis
+  gives |c1| ≲ 3e-3 (1 sigma), i.e. constant pitch to ~0.3 %. A 3-sigma detection of 1e-5 would
+  need nanometre-level points or ~1e8 samples (using the 3e-3 bound). Cubic fits hit the ±1e-3
+  clamps and improve the unweighted RMS by <1 % (F ≈ 0.47, not significant); the weighted cubic
+  RMS is slightly better (120 points: 0.01804 vs 0.01814), so the earlier "worse" comparison
+  mixed weighted and unweighted metrics.
   The earlier "unweighted cubic worse than linear" comparison was the wrong metric: unweighted
   linear is 0.0271, so the cubic is only a non-significant 3 % better. At 1e-5 the radius effect
   is ~40 nm; format pitch tolerance is ~1 %. Use a penalised monotone pitch profile if a shape
