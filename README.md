@@ -165,8 +165,8 @@ analyze band-a.json band-b.json 2x.json 4x.json --json summary.json
 
 - `band` reads contiguous bands and reports **absolute winding (turns)**, not just radius; that is
   the quantity a burn actually needs. Short bands (~4k sectors) reach ~0.3 turns; 50k-sector bands
-  improve to 0.4-1.4 turns with a local T(lba) interpolation but still miss the 0.1-turn target.
-  Experimental. See [docs/ALT_METHODS.md](docs/ALT_METHODS.md).
+  reach 0.1-1.9 turns with segmented T(lba) fitting, robust period rejection and an unwrap guard,
+  but still miss the 0.1-turn target. Experimental. See [docs/ALT_METHODS.md](docs/ALT_METHODS.md).
 - `--speed` / `compare` separate completion-latency bias from geometry.
 - `info` dumps INQUIRY, GET CONFIGURATION, READ DISC STRUCTURE, MODE SENSE and an ATA SMART attempt;
   most of it is media identity, not radii.

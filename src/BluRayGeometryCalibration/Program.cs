@@ -344,9 +344,9 @@ internal static class Program
         if (csv is not null)
         {
             using var writer = new StreamWriter(csv);
-            writer.WriteLine("startLba,endLba,chunks,periodStartMs,periodEndMs,periodDriftPercent,meanChunkMs,measuredTurns,modelTurns,residualTurns,measuredRadiusMm,modelRadiusMm");
+            writer.WriteLine("startLba,endLba,chunks,failures,periodStartMs,periodEndMs,periodFitRmsPercent,meanChunkMs,measuredTurns,modelTurns,residualTurns,measuredRadiusMm,modelRadiusMm");
             foreach (var band in result.Bands)
-                writer.WriteLine($"{band.StartLba},{band.EndLba},{band.Chunks},{band.PeriodStartMs:F4},{band.PeriodEndMs:F4},{band.PeriodDriftPercent:F3},{band.MeanChunkMs:F5},{band.MeasuredTurns:F6},{band.ModelTurns:F6},{band.ResidualTurns:F6},{band.MeasuredRadiusMm:F6},{band.ModelRadiusMm:F6}");
+                writer.WriteLine($"{band.StartLba},{band.EndLba},{band.Chunks},{band.Failures},{band.PeriodStartMs:F4},{band.PeriodEndMs:F4},{band.PeriodFitRmsPercent:F3},{band.MeanChunkMs:F5},{band.MeasuredTurns:F6},{band.ModelTurns:F6},{band.ResidualTurns:F6},{band.MeasuredRadiusMm:F6},{band.ModelRadiusMm:F6}");
             Console.WriteLine("wrote " + csv);
         }
         return 0;
