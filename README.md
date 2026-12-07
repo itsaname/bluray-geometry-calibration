@@ -178,8 +178,9 @@ analyze band-a.json band-b.json 2x.json 4x.json --json summary.json
 12 angles on the 43614 B disc, two 1x runs gave inner errors +3.1 and +11.0 um (mean +7.1,
 repeat SD 5.6) and outer +8.0/+4.0 um (mean +6.0, repeat SD 2.8). One complete 4x run gave
 +10.1/+4.1 um. The 4x-1x difference is +3.1 +- 8.8 um (inner) and -1.9 +- 5.5 um (outer),
-95 % CI, so it spans zero; the bias is below the session repeatability. A second 4x run hung
-on a READ and was abandoned. See `analysis/speed60.md`.
+95 % CI, so it spans zero; the bias is below the session repeatability. Two further 4x attempts hung
+in a READ (CPU idle, no result) and were abandoned, so the 4x repeat is missing for
+drive-level reasons. See `analysis/speed60.md`.
 
 These are experimental and need validation on the target drive before being trusted.
 

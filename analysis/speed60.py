@@ -76,8 +76,10 @@ def main():
                   f"- inner: Δ = {di:+.1f} ± {ci:.1f} µm (95 % CI), SE {sei:.1f}",
                   f"- outer: Δ = {do:+.1f} ± {co:.1f} µm (95 % CI), SE {seo:.1f}",
                   "", "> 4x only has one complete run; its fit SE is used for the 4x mean. "
-                  "The 1x repeat SD enters the interval, so a CI that spans 0 means the "
-                  "speed bias is below the session repeatability."]
+                  "Two further 4x attempts hung in a READ (CPU idle, no result) and were "
+                  "abandoned, so the 4x repeat is missing for drive-level reasons. The 1x "
+                  "repeat SD enters the interval; a CI that spans 0 means the speed bias is "
+                  "below the session repeatability."]
     text = "\n".join(lines) + "\n"
     out = ROOT / "analysis" / "speed60.md"
     out.write_text(text, encoding="utf-8")

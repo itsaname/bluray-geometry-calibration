@@ -20,4 +20,4 @@
 - inner: Δ = +3.1 ± 8.8 µm (95 % CI), SE 4.5
 - outer: Δ = -1.9 ± 5.5 µm (95 % CI), SE 2.8
 
-> 4x only has one complete run; its fit SE is used for the 4x mean. The 1x repeat SD enters the interval, so a CI that spans 0 means the speed bias is below the session repeatability.
+> 4x only has one complete run; its fit SE is used for the 4x mean. Two further 4x attempts hung in a READ (CPU idle, no result) and were abandoned, so the 4x repeat is missing for drive-level reasons. The 1x repeat SD enters the interval; a CI that spans 0 means the speed bias is below the session repeatability.
