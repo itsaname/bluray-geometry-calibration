@@ -62,6 +62,7 @@ internal static class Program
               --end-frac <f>       Last band position (default 0.92)
               --speed <kbps>       SET CD SPEED before scanning (0 = leave as is)
               --period-scale <f>   Scale the measured period (sensitivity test)
+              --fixed-period-ms <x> Use this period and skip re-estimation (controlled test)
               --cubic-model <file> Use the cubic fit from a calibration JSON as radius model
               --label <text>       Session/media label used by analyze
               --json <file>        Full result as JSON
@@ -302,6 +303,7 @@ internal static class Program
         string? drive = null, json = null, csv = null, label = "";
         int bands = 20, length = 100_000, chunk = 32, speed = 0, gapMs = 0;
         double innerMm = 24.0, outerMm = 58.0, periodScale = 1.0;
+        double? fixedPeriodMs = null;
         string? cubicModel = null;
         double start = 0.02, end = 0.92;
         for (int i = 0; i < args.Length; i++)
@@ -320,6 +322,7 @@ internal static class Program
                 case "--outer" when i + 1 < args.Length: outerMm = double.Parse(args[++i]); break;
                 case "--period-scale" when i + 1 < args.Length: periodScale = double.Parse(args[++i]); break;
                 case "--cubic-model" when i + 1 < args.Length: cubicModel = args[++i]; break;
+                case "--fixed-period-ms" when i + 1 < args.Length: fixedPeriodMs = double.Parse(args[++i]); break;
                 case "--label" when i + 1 < args.Length: label = args[++i]; break;
                 case "--json" when i + 1 < args.Length: json = args[++i]; break;
                 case "--csv" when i + 1 < args.Length: csv = args[++i]; break;
@@ -349,7 +352,7 @@ internal static class Program
             radiusModel = lba => spiral.RadiusAtArcLength(Math.Min(spiral.TrackLengthMm, lba * sectorArc));
             Console.WriteLine($"using cubic model: ri={ci:F4} ro={co:F4} c=({c1:E2},{c2:E2},{c3:E2})");
         }
-        var result = BandScan.Run(reader, profile, bands, length, chunk, start, end, speed, label, gapMs, innerMm, outerMm, periodScale, radiusModel,
+        var result = BandScan.Run(reader, profile, bands, length, chunk, start, end, speed, label, gapMs, innerMm, outerMm, periodScale, radiusModel, fixedPeriodMs,
             line => Console.WriteLine("  " + line));
         Console.WriteLine($"bands={result.Bands.Count} meanResidual={result.MeanResidualTurns:F4} turns " +
                           $"maxAbs={result.MaxAbsResidualTurns:F4} meanRadiusDelta={result.MeanRadiusDeltaMm:F4} mm " +

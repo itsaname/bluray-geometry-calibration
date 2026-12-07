@@ -1,0 +1,26 @@
+{
+  "label": "",
+  "speedKbps": 0,
+  "totalSectors": 12219392,
+  "bands": [
+    {
+      "startLba": 3054848,
+      "endLba": 3104832,
+      "chunks": 1561,
+      "failures": 1,
+      "periodStartMs": 22.7227,
+      "periodEndMs": 22.7227,
+      "periodFitRmsPercent": 0,
+      "meanChunkMs": 71.83504474356971,
+      "measuredTurns": 496.5353610016898,
+      "modelTurns": 498.0815979931383,
+      "residualTurns": -1.5462369914484952,
+      "measuredRadiusMm": 36.04817498912879,
+      "modelRadiusMm": 35.7523967705359
+    }
+  ],
+  "meanResidualTurns": -1.5462369914484952,
+  "maxAbsResidualTurns": 1.5462369914484952,
+  "meanRadiusDeltaMm": 0.29577821859288633,
+  "maxAbsRadiusDeltaMm": 0.29577821859288633
+}

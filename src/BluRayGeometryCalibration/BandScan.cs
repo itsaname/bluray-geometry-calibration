@@ -28,7 +28,7 @@ public static class BandScan
         double startFraction = 0.02, double endFraction = 0.92,
         int speedKbps = 0, string label = "", int gapMs = 0,
         double innerMm = 24.0, double outerMm = 58.0,
-        double periodScale = 1.0, Func<double, double>? radiusModel = null,
+        double periodScale = 1.0, Func<double, double>? radiusModel = null, double? fixedPeriodMs = null,
         Action<string>? log = null, CancellationToken cancel = default)
     {
         ArgumentNullException.ThrowIfNull(drive);
@@ -56,22 +56,36 @@ public static class BandScan
             end = end / 32 * 32;
             if (end <= start + (uint)chunk * 4) continue;
 
-            var periodPoints = new List<(double Lba, double PeriodNs)>();
-            foreach (double f in new[] { 0.0, 0.25, 0.5, 0.75, 1.0 })
+            Func<double, double> periodAt;
+            double fitRmsPercent, tStart, tEnd;
+            if (fixedPeriodMs is { } fixedPeriod)
             {
-                uint probe = (uint)(start + (end - start) * f);
-                probe = Math.Min(probe, end - profile.AlignSectors - 1);
-                probe = probe / 32 * 32;
-                var measured = MeasurePeriod(drive, profile, probe, 32, cancel);
-                if (measured is { } period) periodPoints.Add((probe, period.PeriodNs));
+                // Controlled experiment: use a caller-supplied period and do NOT re-estimate it.
+                double fixedNs = fixedPeriod * 1e6;
+                periodAt = _ => fixedNs;
+                fitRmsPercent = 0;
+                tStart = tEnd = fixedNs;
             }
-            if (periodPoints.Count < 2)
+            else
             {
-                log?.Invoke($"band {b}: period unavailable, skipped");
-                continue;
+                var periodPoints = new List<(double Lba, double PeriodNs)>();
+                foreach (double f in new[] { 0.0, 0.25, 0.5, 0.75, 1.0 })
+                {
+                    uint probe = (uint)(start + (end - start) * f);
+                    probe = Math.Min(probe, end - profile.AlignSectors - 1);
+                    probe = probe / 32 * 32;
+                    var measured = MeasurePeriod(drive, profile, probe, 32, cancel);
+                    if (measured is { } period) periodPoints.Add((probe, period.PeriodNs));
+                }
+                if (periodPoints.Count < 2)
+                {
+                    log?.Invoke($"band {b}: period unavailable, skipped");
+                    continue;
+                }
+                (periodAt, fitRmsPercent) = FitPeriod(periodPoints, start, end);
+                tStart = periodAt(start);
+                tEnd = periodAt(end);
             }
-            var (periodAt, fitRmsPercent) = FitPeriod(periodPoints, start, end);
-            double tStart = periodAt(start), tEnd = periodAt(end);
 
             var buffer = new byte[chunk * 2048];
             var samples = new List<(uint Lba, double Time)>(1024);
