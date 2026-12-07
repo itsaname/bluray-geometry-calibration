@@ -61,6 +61,8 @@ internal static class Program
               --start-frac <f>     First band position (default 0.02)
               --end-frac <f>       Last band position (default 0.92)
               --speed <kbps>       SET CD SPEED before scanning (0 = leave as is)
+              --period-scale <f>   Scale the measured period (sensitivity test)
+              --cubic-model <file> Use the cubic fit from a calibration JSON as radius model
               --label <text>       Session/media label used by analyze
               --json <file>        Full result as JSON
               --csv <file>         Per-band CSV
@@ -299,7 +301,8 @@ internal static class Program
     {
         string? drive = null, json = null, csv = null, label = "";
         int bands = 20, length = 100_000, chunk = 32, speed = 0, gapMs = 0;
-        double innerMm = 24.0, outerMm = 58.0;
+        double innerMm = 24.0, outerMm = 58.0, periodScale = 1.0;
+        string? cubicModel = null;
         double start = 0.02, end = 0.92;
         for (int i = 0; i < args.Length; i++)
         {
@@ -315,6 +318,8 @@ internal static class Program
                 case "--gap-ms" when i + 1 < args.Length: gapMs = int.Parse(args[++i]); break;
                 case "--inner" when i + 1 < args.Length: innerMm = double.Parse(args[++i]); break;
                 case "--outer" when i + 1 < args.Length: outerMm = double.Parse(args[++i]); break;
+                case "--period-scale" when i + 1 < args.Length: periodScale = double.Parse(args[++i]); break;
+                case "--cubic-model" when i + 1 < args.Length: cubicModel = args[++i]; break;
                 case "--label" when i + 1 < args.Length: label = args[++i]; break;
                 case "--json" when i + 1 < args.Length: json = args[++i]; break;
                 case "--csv" when i + 1 < args.Length: csv = args[++i]; break;
@@ -326,7 +331,25 @@ internal static class Program
         if (speed > 0 && !reader.SetSpeed((ushort)speed))
             Console.Error.WriteLine($"warning: SET CD SPEED {speed} kB/s failed (status {reader.LastStatus})");
         var profile = DiscProfile.BluRay(reader.Capacity);
-        var result = BandScan.Run(reader, profile, bands, length, chunk, start, end, speed, label, gapMs, innerMm, outerMm,
+        Func<double, double>? radiusModel = null;
+        if (cubicModel is not null)
+        {
+            using var document = JsonDocument.Parse(File.ReadAllText(cubicModel));
+            var c = document.RootElement.GetProperty("cubic");
+            double ci = c.GetProperty("innerRadiusMm").GetDouble();
+            double co = c.GetProperty("outerRadiusMm").GetDouble();
+            double Read(string primary, string fallback)
+                => c.TryGetProperty(primary, out var value) ? value.GetDouble()
+                   : c.GetProperty(fallback).GetDouble();
+            double c1 = Read("pitchLinear", "linear");
+            double c2 = Read("pitchQuadratic", "quadratic");
+            double c3 = Read("pitchCubic", "cubic");
+            double sectorArc = profile.SectorBits * profile.BitMm;
+            var spiral = SpiralGeometry.Create(ci, co, profile.TotalSectors * sectorArc, c1, c2, c3);
+            radiusModel = lba => spiral.RadiusAtArcLength(Math.Min(spiral.TrackLengthMm, lba * sectorArc));
+            Console.WriteLine($"using cubic model: ri={ci:F4} ro={co:F4} c=({c1:E2},{c2:E2},{c3:E2})");
+        }
+        var result = BandScan.Run(reader, profile, bands, length, chunk, start, end, speed, label, gapMs, innerMm, outerMm, periodScale, radiusModel,
             line => Console.WriteLine("  " + line));
         Console.WriteLine($"bands={result.Bands.Count} meanResidual={result.MeanResidualTurns:F4} turns " +
                           $"maxAbs={result.MaxAbsResidualTurns:F4} meanRadiusDelta={result.MeanRadiusDeltaMm:F4} mm " +

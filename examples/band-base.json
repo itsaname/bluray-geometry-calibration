@@ -1,0 +1,56 @@
+{
+  "label": "",
+  "speedKbps": 0,
+  "totalSectors": 12219392,
+  "bands": [
+    {
+      "startLba": 244416,
+      "endLba": 294400,
+      "chunks": 1562,
+      "failures": 0,
+      "periodStartMs": 15.970906902051162,
+      "periodEndMs": 16.106896642559008,
+      "periodFitRmsPercent": 0.0113159932562429,
+      "meanChunkMs": 39.71875426008969,
+      "measuredTurns": 704.8225020084716,
+      "modelTurns": 705.5280403083342,
+      "residualTurns": -0.7055382998626101,
+      "measuredRadiusMm": 25.33898866015199,
+      "modelRadiusMm": 25.240244359959195
+    },
+    {
+      "startLba": 3910208,
+      "endLba": 3960192,
+      "chunks": 1562,
+      "failures": 0,
+      "periodStartMs": 24.349535949823757,
+      "periodEndMs": 24.433139326504477,
+      "periodFitRmsPercent": 0.021563048241527976,
+      "meanChunkMs": 62.708166303671526,
+      "measuredTurns": 463.2536756707011,
+      "modelTurns": 463.92645854469805,
+      "residualTurns": -0.6727828739969368,
+      "measuredRadiusMm": 38.734010751844224,
+      "modelRadiusMm": 38.384539820628945
+    },
+    {
+      "startLba": 7576000,
+      "endLba": 7625984,
+      "chunks": 1562,
+      "failures": 0,
+      "periodStartMs": 30.502171123421633,
+      "periodEndMs": 30.566097747732325,
+      "periodFitRmsPercent": 0.03615306244207427,
+      "meanChunkMs": 84.75065650222214,
+      "measuredTurns": 370.59658102936294,
+      "modelTurns": 370.535485366445,
+      "residualTurns": 0.061095662917921345,
+      "measuredRadiusMm": 48.47561023827273,
+      "modelRadiusMm": 48.05906900311524
+    }
+  ],
+  "meanResidualTurns": -0.43907517031387516,
+  "maxAbsResidualTurns": 0.7055382998626101,
+  "meanRadiusDeltaMm": 0.2882521555218543,
+  "maxAbsRadiusDeltaMm": 0.41654123515748864
+}

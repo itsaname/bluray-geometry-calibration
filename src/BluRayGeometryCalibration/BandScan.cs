@@ -28,6 +28,7 @@ public static class BandScan
         double startFraction = 0.02, double endFraction = 0.92,
         int speedKbps = 0, string label = "", int gapMs = 0,
         double innerMm = 24.0, double outerMm = 58.0,
+        double periodScale = 1.0, Func<double, double>? radiusModel = null,
         Action<string>? log = null, CancellationToken cancel = default)
     {
         ArgumentNullException.ThrowIfNull(drive);
@@ -39,6 +40,12 @@ public static class BandScan
         double span = (endFraction - startFraction) * total;
         int stride = Math.Max(chunk, (int)(span / Math.Max(1, bands)) / chunk * chunk);
         int chunkBits = chunk * (int)profile.SectorBits;
+        double RadiusAt(double lba)
+        {
+            if (radiusModel is not null) return Math.Max(1.0, radiusModel(lba));
+            double frac = Math.Min(1, Math.Max(0, lba / total));
+            return Math.Sqrt(innerMm * innerMm + (outerMm * outerMm - innerMm * innerMm) * frac);
+        }
 
         for (int b = 0; b < bands; b++)
         {
@@ -99,12 +106,12 @@ public static class BandScan
             for (int i = 1; i < samples.Count; i++)
             {
                 double midLba = 0.5 * (samples[i].Lba + samples[i - 1].Lba + chunk);
-                double localPeriod = periodAt(midLba);
+                double localPeriod = periodAt(midLba) * periodScale;
                 double raw = (samples[i].Time - samples[i - 1].Time) / localPeriod;
                 int gap = (int)((samples[i].Lba - samples[i - 1].Lba) / (uint)chunk) - 1;
                 gap = Math.Max(0, gap);
                 double midFrac = (samples[i].Lba - chunk / 2.0) / total;
-                double nominalRadius = Math.Sqrt(innerMm * innerMm + (outerMm * outerMm - innerMm * innerMm) * Math.Min(1, Math.Max(0, midFrac)));
+                double nominalRadius = RadiusAt(midLba);
                 double expected = (gap + 1) * chunkBits * bit / (2 * Math.PI * nominalRadius);
                 double dtheta = raw - Math.Round(raw - expected);
                 while (dtheta <= 0) dtheta += 1;
@@ -131,7 +138,7 @@ public static class BandScan
                 {
                     uint lba = samples[i - 1].Lba + (uint)(g * chunk);
                     double frac = (lba + chunk / 2.0) / total;
-                    double radius = Math.Sqrt(innerMm * innerMm + (outerMm * outerMm - innerMm * innerMm) * Math.Min(1, Math.Max(0, frac)));
+                    double radius = RadiusAt(lba + chunk / 2.0);
                     modelTurns += chunkBits * bit / (2 * Math.PI * radius);
                     modelRadiusSum += radius;
                     modelCount++;
