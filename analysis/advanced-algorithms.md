@@ -78,7 +78,7 @@ cubic 区间覆盖整个允许范围，直接说明“有字段、没信息”�
 | Fisher 设计/信息界 | 完成 | `timing-information.md`；解析 SE(inner/outer)=3.75/4.12 µm，实测 3.45/3.12 µm，差 8–24% |
 | 多间距 | 完成 | `--multi-spacing` 冒烟；现实增益 1.0–1.25×（仅外圈有两个可用间隔） |
 | 联合估计 | 完成 | 三会话 scale ±0.04%、offset ±19 µm，几何与均值一致 |
-| 整数展开 | 完成（合成）/部分（硬件） | 自检 40.0 圈；硬件 3 个有效 band 残差 0.14/0.36/0.47 圈，1 段因周期/转速不一致被拒绝 |
+| 整数展开 | 完成（合成）/部分（硬件） | 自检 40.0 圈；最新硬件 3 个有效 band 残差 0.29/0.44/0.56 圈，1 段因扫描中转速状态切换被拒绝 |
 | 单调剖面 | 完成 | 120 点全 pitch≥0，RMS 0.0167 mm |
 | Bootstrap / Profile | 完成 | c1 区间均为 [-1e-3,+1e-3] |
 | 层次/多盘 | 部分 | `joint` 会话级；跨盘未合并 cubic |
@@ -88,18 +88,18 @@ cubic 区间覆盖整个允许范围，直接说明“有字段、没信息”�
 
 代码层面已实现计划中的全部可执行项；唯一未完成的是硬件长 band 的统计验收（合成测试通过），以及跨盘 cubic 共享（不建议）。
 
-## 10. 硬件 band 结果（新盘，2026-12-08，最终）
+## 10. 硬件 band 结果（新盘，2026-12-08，前后周期门）
 
 ```
-band 0: residual=+0.4668 turns, r=26.9489/26.9589 mm, period=11.904 ms, retried=0, unwrap=0
-band 1: residual=+0.1384 turns, r=31.7066/31.7108 mm, period=9.012 ms,  retried=0, unwrap=0
-band 2: rejected (residual=-229.44, r=46.595/35.838, unwrap=5/1561)
-band 3: residual=+0.3569 turns, r=39.5209/39.5368 mm, period=11.903 ms, retried=0, unwrap=0
-bands=3 rejected=1 meanResidual=+0.3207 turns maxAbs=0.4668
-meanRadiusDelta=-0.0101 mm maxAbs=0.0158 mm
+rejected band 0: period drift -24.302% (start 11.9043, end 9.0113 ms)
+band 1: residual=+0.5573 turns, r=31.6948/31.7108 mm, drift=+0.005%
+band 2: residual=+0.2863 turns, r=35.8275/35.8381 mm, drift=-0.001%
+band 3: residual=+0.4372 turns, r=39.5174/39.5368 mm, drift=+0.003%
+bands=3 rejected=1 meanResidual=+0.4269 maxAbs=0.5573
+maxAbsRadiusDelta=0.0194 mm
 ```
 
-- 有效性门拒绝了周期/转速不一致的 band 2；三个有效 band 残差 0.14–0.47 圈；
-- 单次半径偏差最大 0.016 mm，但同命令两次运行 band 0 相差约 0.041 mm，所以可重复性是 **0.03–0.05 mm**，不是 0.016 mm 的绝对精度；
-- 半径仍以标称 24/58 模型为锚，band 1 的 9.012 ms 是转速状态差异，不是整数谐波；
-- 结论：band 是 ~0.03–0.05 mm 的一致性检查，未达 0.1 圈绝对精度。
+- 前后周期一致性门拒绝了 band 0：扫描开始时 11.9043 ms，结束时 9.0113 ms，状态切换 −24.3%；同一命令不同运行被拒绝的 band 会变化（另一次是 band 2 +32.1%），这正是门在捕捉转速状态切换；
+- 三个有效 band 残差 0.29–0.56 圈；单次最大半径偏差 0.0194 mm；
+- 稳定 band 的 run-to-run scatter 约 0.01–0.02 mm，之间还有约 0.04 mm 的整段差异，因此 **0.03–0.05 mm 是诚实的重复性**，0.0194 mm 只是单次筛选后的值；
+- 半径仍以标称 24/58 模型为锚；结论：band 是 ~0.03–0.05 mm 一致性检查，未达 0.1 圈绝对精度。

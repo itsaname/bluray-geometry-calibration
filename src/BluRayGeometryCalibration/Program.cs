@@ -19,6 +19,7 @@ internal static class Program
                 "calibrate" => Calibrate(args[1..]),
                 "band" => Band(args[1..]),
                 "info" => Info(args[1..]),
+                "perioddiag" => PeriodDiag(args[1..]),
                 "analyze" => AnalyzeCommand(args[1..]),
                 "joint" => JointCommand(args[1..]),
                 "compare" => Compare(args[1..]),
@@ -49,6 +50,7 @@ internal static class Program
             Usage:
               bluray-geometry-calibration calibrate --drive E: [options]
               bluray-geometry-calibration band --drive E: [options]
+              bluray-geometry-calibration perioddiag --drive E: --lba-frac 0.05 --count 32 --reps 8
               bluray-geometry-calibration info --drive E: [--json out.json]
               bluray-geometry-calibration analyze file.json... [--json out.json]
               bluray-geometry-calibration joint a.json b.json [--json out.json]
@@ -303,6 +305,40 @@ internal static class Program
         return 0;
     }
 
+
+    private static int PeriodDiag(string[] args)
+    {
+        string? drive = null;
+        double frac = 0.05;
+        int count = 32, reps = 10, gapMs = 10;
+        for (int i = 0; i < args.Length; i++)
+        {
+            switch (args[i])
+            {
+                case "--drive" when i + 1 < args.Length: drive = args[++i]; break;
+                case "--lba-frac" when i + 1 < args.Length: frac = double.Parse(args[++i]); break;
+                case "--count" when i + 1 < args.Length: count = int.Parse(args[++i]); break;
+                case "--reps" when i + 1 < args.Length: reps = int.Parse(args[++i]); break;
+                case "--gap-ms" when i + 1 < args.Length: gapMs = int.Parse(args[++i]); break;
+                default: throw new ArgumentException($"unknown option '{args[i]}'");
+            }
+        }
+        if (drive is null) throw new ArgumentException("--drive is required");
+        using var reader = SptiDrive.Open(drive);
+        var profile = DiscProfile.BluRay(reader.Capacity);
+        uint lba = (uint)(profile.TotalSectors * frac);
+        lba = lba / 32 * 32;
+        Console.WriteLine("rep,fullMs,firstHalfMs,secondHalfMs,coherence,spanMs,samples");
+        for (int r = 0; r < reps; r++)
+        {
+            var probe = PeriodDiagnostics.Run(reader, profile, lba, count, gapMs);
+            Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                $"{r},{probe.FullPeriodMs:F5},{probe.FirstHalfMs:F5},{probe.SecondHalfMs:F5}," +
+                $"{probe.Coherence:F3},{probe.SpanMs:F1},{probe.Samples}"));
+        }
+        return 0;
+    }
+
     private static void WriteDis(CalibrationResult result, DiscProfile profile,
         string? fragment, string? merge)
     {
@@ -493,9 +529,9 @@ internal static class Program
         if (csv is not null)
         {
             using var writer = new StreamWriter(csv);
-            writer.WriteLine("startLba,endLba,chunks,failures,periodStartMs,periodEndMs,periodFitRmsPercent,meanChunkMs,measuredTurns,modelTurns,residualTurns,measuredRadiusMm,modelRadiusMm,retried");
+            writer.WriteLine("startLba,endLba,chunks,failures,periodStartMs,periodEndMs,periodFitRmsPercent,meanChunkMs,measuredTurns,modelTurns,residualTurns,measuredRadiusMm,modelRadiusMm,retried,endPeriodMs,periodDriftPercent");
             foreach (var band in result.Bands)
-                writer.WriteLine($"{band.StartLba},{band.EndLba},{band.Chunks},{band.Failures},{band.PeriodStartMs:F4},{band.PeriodEndMs:F4},{band.PeriodFitRmsPercent:F3},{band.MeanChunkMs:F5},{band.MeasuredTurns:F6},{band.ModelTurns:F6},{band.ResidualTurns:F6},{band.MeasuredRadiusMm:F6},{band.ModelRadiusMm:F6},{band.Retried}");
+                writer.WriteLine($"{band.StartLba},{band.EndLba},{band.Chunks},{band.Failures},{band.PeriodStartMs:F4},{band.PeriodEndMs:F4},{band.PeriodFitRmsPercent:F3},{band.MeanChunkMs:F5},{band.MeasuredTurns:F6},{band.ModelTurns:F6},{band.ResidualTurns:F6},{band.MeasuredRadiusMm:F6},{band.ModelRadiusMm:F6},{band.Retried},{(band.EndPeriodMs is { } ep ? ep.ToString("F4", CultureInfo.InvariantCulture) : "")},{(band.PeriodDriftPercent is { } pd ? pd.ToString("F4", CultureInfo.InvariantCulture) : "")}");
             Console.WriteLine("wrote " + csv);
         }
         return 0;

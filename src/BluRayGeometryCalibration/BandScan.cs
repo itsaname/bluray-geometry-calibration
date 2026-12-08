@@ -17,7 +17,7 @@ public static class BandScan
         double PeriodStartMs, double PeriodEndMs, double PeriodFitRmsPercent,
         double MeanChunkMs, double MeasuredTurns, double ModelTurns,
         double ResidualTurns, double MeasuredRadiusMm, double ModelRadiusMm,
-        int Retried);
+        int Retried, double? EndPeriodMs, double? PeriodDriftPercent);
 
     public sealed record Result(
         string Label, int SpeedKbps, uint TotalSectors,
@@ -126,6 +126,41 @@ public static class BandScan
                 continue;
             }
 
+            // Post-scan period check: the drive can switch speed state between the start probes
+            // and the scan. A period change during the scan biases every interval, so a band is
+            // only accepted when the end period matches the start fit.
+            double? endPeriodMs = null, periodDriftPercent = null;
+            if (fixedPeriodMs is null)
+            {
+                uint endProbe = end > profile.AlignSectors * 2
+                    ? Math.Max(start, (end - profile.AlignSectors * 2) / 32 * 32) : start;
+                if (endProbe + profile.AlignSectors > end)
+                {
+                    rejected.Add($"band {b}: too short for end period gate");
+                    log?.Invoke($"band {b}: too short for end period gate, skipped");
+                    continue;
+                }
+                double endExpected = profile.AlignSectors * profile.SectorBits * profile.BitMm / RadiusAt(endProbe);
+                var endProbePeriod = MeasurePeriod(drive, profile, endProbe, 32, endExpected, cancel);
+                if (endProbePeriod is not { } endFit)
+                {
+                    rejected.Add($"band {b}: end period unavailable");
+                    log?.Invoke($"band {b}: end period unavailable, skipped");
+                    continue;
+                }
+                endPeriodMs = endFit.PeriodNs / 1e6;
+                double startPeriodMs = periodAt(endProbe) / 1e6;
+                periodDriftPercent = startPeriodMs > 0 ? (endPeriodMs.Value - startPeriodMs) / startPeriodMs * 100 : 0;
+                if (Math.Abs(periodDriftPercent.Value) > 0.05)
+                {
+                    string driftReason = string.Create(CultureInfo.InvariantCulture,
+                        $"band {b}: period drift {periodDriftPercent:+0.000;-0.000}% (start {startPeriodMs:F4}, end {endPeriodMs:F4} ms)");
+                    rejected.Add(driftReason);
+                    log?.Invoke("rejected " + driftReason);
+                    continue;
+                }
+            }
+
             var rawTurns = new List<double>(samples.Count);
             var expectedTurns = new List<double>(samples.Count);
             double totalArc = 0;
@@ -184,11 +219,13 @@ public static class BandScan
             double meanTau = (samples[^1].Time - samples[0].Time) / Math.Max(1, samples.Count - 1);
             results.Add(new Band(start, end, samples.Count, failures,
                 tStart / 1e6, tEnd / 1e6, fitRmsPercent, meanTau / 1e6,
-                measuredTurns, modelTurns, residual, measuredRadius, modelRadius, retried));
+                measuredTurns, modelTurns, residual, measuredRadius, modelRadius, retried,
+                endPeriodMs, periodDriftPercent));
             log?.Invoke(string.Create(CultureInfo.InvariantCulture,
                 $"band {b}: winding={measuredTurns:F4} model={modelTurns:F4} residual={residual:F4} turns " +
                 $"r={measuredRadius:F4}/{modelRadius:F4} mm period={tStart / 1e6:F3}-{tEnd / 1e6:F3} ms " +
-                $"fit={fitRmsPercent:F2}% failures={failures} retried={retried} unwrap={unwrapOutliers}"));
+                $"fit={fitRmsPercent:F2}% failures={failures} retried={retried} unwrap={unwrapOutliers} " +
+                $"drift={(periodDriftPercent is { } d ? d.ToString("+0.000;-0.000", CultureInfo.InvariantCulture) : "n/a")}%"));
         }
         if (results.Count == 0)
             throw new InvalidOperationException("No usable band" +
