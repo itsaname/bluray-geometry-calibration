@@ -227,6 +227,20 @@ public static class SelfTest
         var fastSteps = Pipeline.Build(Pipeline.Profile.Fast, "E:", "out", stage: "band");
         Check("pipeline band stage", fastSteps.Count == 1 && fastSteps[0].Arguments.StartsWith("band", StringComparison.Ordinal));
 
+
+        // Scale consistency: nominal geometry passes; a 1 % pitch/ruler shift fails.
+        var scaleOk = ScaleCheck.Run(linearResult, profile);
+        Check("scale check nominal", scaleOk.Consistent);
+        var shifted = linearResult with
+        {
+            InnerRadiusMm = linearResult.InnerRadiusMm * 1.01,
+            OuterRadiusMm = linearResult.OuterRadiusMm * 1.01,
+            PitchUm = linearResult.PitchUm * 1.01,
+        };
+        var scaleBad = ScaleCheck.Run(shifted, profile);
+        Check("scale check 1 percent", !scaleBad.Consistent);
+        Check("scale check message", scaleBad.Message.Contains("NOT consistent"));
+
         Console.WriteLine($"selftest: {passed} passed, {failed} failed");
         return failed == 0 ? 0 : 1;
     }

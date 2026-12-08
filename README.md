@@ -90,6 +90,7 @@ sectors converts completion-time differences into an angle, and hence into a rad
 - `band` uses per-interval integer unwrapping with validity gates; `--period-states 11.904,9.011` or `--period-auto` enables switching-state tracking across speed changes.
 - `fit --profile-monotone` gives a shape-constrained pitch profile; `fit --bootstrap 200` and `fit --profile-likelihood` give honest CIs.
 - Information bound and validation: `analysis/timing-information.md`, `analysis/advanced-algorithms.md`.
+- Scale consistency: `calibrate --expect-inner 24 --expect-outer 58 --expect-pitch 0.32 --scale-tolerance 0.005` reports whether the measured geometry matches the format nominals (capacity is the declared profile, not a measurement); `--strict-scale` exits 6 on failure. This is a format check, not an absolute scale proof.
 
 ## Method
 

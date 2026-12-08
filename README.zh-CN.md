@@ -53,6 +53,7 @@ inner=23.9885 mm outer=58.0040 mm pitch=0.3201 um rms=0.0212 mm points=59 suspec
 - `band` 用逐区间整数展开 + 有效性门；`--period-states 11.904,9.011` 或 `--period-auto` 启用跨转速状态的切换跟踪；
 - `fit --profile-monotone` 输出单调形状约束的 pitch 剖面；`fit --bootstrap 200` / `--profile-likelihood` 给诚实 CI；
 - 信息上限与验证见 `analysis/timing-information.md`、`analysis/advanced-algorithms.md`。
+- 尺度一致性：`calibrate --expect-inner 24 --expect-outer 58 --expect-pitch 0.32 --scale-tolerance 0.005` 报告实测几何与格式标称值的偏差；`--strict-scale` 失败时退出 6。这是格式一致性检查，不是绝对尺度证明。
 
 ## 原理
 

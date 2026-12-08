@@ -67,9 +67,6 @@ internal static class Program
               --start-frac <f>     First band position (default 0.02)
               --end-frac <f>       Last band position (default 0.92)
               --speed <kbps>       SET CD SPEED before scanning (0 = leave as is)
-              --progress <file>    Append per-point progress (diagnoses hangs)
-              --cubic-mode <m>    zero|fit|bound cubic preset output (default zero; bound writes zero unless all coefficients identified)
-              --cubic-report <f>  Write timing-only cubic report JSON
               --scsi-timeout <s>   SCSI command timeout (default 30, use 5 for fragile drives)
               --no-fua             Do not set FUA (diagnostic for failing reads)
               --multi-spacing      Measure 32/64/96-sector spacings and combine by Fisher weight
@@ -95,14 +92,19 @@ internal static class Program
               --profile-monotone  Constrain the pitch profile to a monotone radius
               --bootstrap <n>      Bootstrap CI for endpoints and cubic (fit command)
               --bootstrap-json <f> Write bootstrap CI as JSON
-              --cubic-mode <m>    zero|fit|bound cubic preset output (default zero; bound writes zero unless all coefficients identified)
-              --cubic-report <f>  Write timing-only cubic report JSON
               --profile-likelihood Profile-likelihood CI for cubic c1
               --profile-likelihood-json <f> Write the c1 profile as JSON
               --json <file>        Write full result as JSON
               --csv <file>         Write measured (LBA, radius, weight) points
               --dis-preset <file>  Write a DIS schema-v4 preset document
               --dis-merge <file>   Merge into a DIS disc-presets.json (makes a .bak)
+              --cubic-mode <m>    zero|fit|bound cubic preset output (default zero; bound writes zero unless all coefficients identified)
+              --cubic-report <f>  Write timing-only cubic report JSON
+              --expect-inner <mm> Nominal inner radius for scale check (default 24)
+              --expect-outer <mm> Nominal outer radius for scale check (default 58)
+              --expect-pitch <um> Nominal pitch for scale check (default 0.32)
+              --scale-tolerance <f> Relative scale tolerance (default 0.005)
+              --strict-scale      Exit 6 if scale check fails
               --quiet              Only print the final summary
 
             Requires Windows, an elevated process, and a burned readable disc (single-layer 25 GB).
@@ -120,7 +122,8 @@ internal static class Program
         var exclude = new List<(uint Start, uint End)>();
         int points = 60, angles = 6, reps = 16;
         double maxFraction = 0.92;
-        bool cubic = false, quiet = false;
+        bool cubic = false, quiet = false, strictScale = false;
+        double expectInner = 24.0, expectOuter = 58.0, expectPitch = 0.32, scaleTolerance = 0.005;
         for (int i = 0; i < args.Length; i++)
         {
             switch (args[i])
@@ -150,6 +153,11 @@ internal static class Program
                 }
                 case "--cubic": cubic = true; break;
                 case "--quiet": quiet = true; break;
+                case "--expect-inner" when i + 1 < args.Length: expectInner = double.Parse(args[++i], CultureInfo.InvariantCulture); break;
+                case "--expect-outer" when i + 1 < args.Length: expectOuter = double.Parse(args[++i], CultureInfo.InvariantCulture); break;
+                case "--expect-pitch" when i + 1 < args.Length: expectPitch = double.Parse(args[++i], CultureInfo.InvariantCulture); break;
+                case "--scale-tolerance" when i + 1 < args.Length: scaleTolerance = double.Parse(args[++i], CultureInfo.InvariantCulture); break;
+                case "--strict-scale": strictScale = true; break;
                 default: throw new ArgumentException($"unknown option '{args[i]}'");
             }
         }
@@ -180,7 +188,9 @@ internal static class Program
         var result = SlopeCalibration.Run(reader, profile, points, angles, reps, maxFraction, delayMs, exclude, multiSpacing, log);
         if (cubic) result = SlopeCalibration.FitPoints(result.Points, profile, cubic: true);
         Print(result);
-        if (json is not null) WriteJson(result, profile, json);
+        var scaleCheck = ScaleCheck.Run(result, profile, expectInner, expectOuter, expectPitch, scaleTolerance);
+        Console.WriteLine(scaleCheck.Message);
+        if (json is not null) WriteJson(result, profile, json, scaleCheck);
         if (csv is not null) WriteCsv(result, csv);
         if (cubicMode != CubicMode.Zero && result.Cubic is null)
             result = result with { Cubic = CubicPitchFit.FitPoints(result.Points, profile) };
@@ -194,6 +204,7 @@ internal static class Program
             Console.WriteLine("wrote " + cubicReportPath);
         }
         WriteDis(result, profile, disPreset, disMerge, cubicMode, cubicReport);
+        if (strictScale && !scaleCheck.Consistent) return 6;
         return result.Suspect ? 5 : 0;
     }
 
@@ -207,7 +218,8 @@ internal static class Program
         bool profileLikelihood = false;
         string? profileLikelihoodJson = null;
         uint sectors = 12_219_392;
-        bool cubic = false;
+        bool cubic = false, strictScale = false;
+        double expectInner = 24.0, expectOuter = 58.0, expectPitch = 0.32, scaleTolerance = 0.005;
         for (int i = 0; i < args.Length; i++)
         {
             switch (args[i])
@@ -226,6 +238,11 @@ internal static class Program
                 case "--profile-likelihood-json" when i + 1 < args.Length: profileLikelihoodJson = args[++i]; break;
                 case "--sectors" when i + 1 < args.Length: sectors = uint.Parse(args[++i]); break;
                 case "--cubic": cubic = true; break;
+                case "--expect-inner" when i + 1 < args.Length: expectInner = double.Parse(args[++i], CultureInfo.InvariantCulture); break;
+                case "--expect-outer" when i + 1 < args.Length: expectOuter = double.Parse(args[++i], CultureInfo.InvariantCulture); break;
+                case "--expect-pitch" when i + 1 < args.Length: expectPitch = double.Parse(args[++i], CultureInfo.InvariantCulture); break;
+                case "--scale-tolerance" when i + 1 < args.Length: scaleTolerance = double.Parse(args[++i], CultureInfo.InvariantCulture); break;
+                case "--strict-scale": strictScale = true; break;
                 default: throw new ArgumentException($"unknown option '{args[i]}'");
             }
         }
@@ -246,7 +263,9 @@ internal static class Program
         var profile = DiscProfile.BluRay(sectors);
         var result = SlopeCalibration.FitPoints(points, profile, cubic);
         Print(result);
-        if (json is not null) WriteJson(result, profile, json);
+        var scaleCheck = ScaleCheck.Run(result, profile, expectInner, expectOuter, expectPitch, scaleTolerance);
+        Console.WriteLine(scaleCheck.Message);
+        if (json is not null) WriteJson(result, profile, json, scaleCheck);
         if (cubicMode != CubicMode.Zero && result.Cubic is null)
             result = result with { Cubic = CubicPitchFit.FitPoints(result.Points, profile) };
         CubicReport.Result? cubicReport = null;
@@ -297,6 +316,7 @@ internal static class Program
                 Console.WriteLine("wrote " + bootstrapJson);
             }
         }
+        if (strictScale && !scaleCheck.Consistent) return 6;
         return result.Suspect ? 5 : 0;
     }
 
@@ -435,7 +455,7 @@ internal static class Program
                               $"c1={fit.Linear:E4} c2={fit.Quadratic:E4} c3={fit.Cubic:E4} rms={fit.RmsMm:F4} mm");
     }
 
-    private static void WriteJson(CalibrationResult result, DiscProfile profile, string path)
+    private static void WriteJson(CalibrationResult result, DiscProfile profile, string path, ScaleCheck.Result? scaleCheck = null)
     {
         var document = new
         {
@@ -462,6 +482,19 @@ internal static class Program
                     rmsResidualMm = c.RmsMm,
                 }
                 : null,
+            scaleCheck = scaleCheck is { } scale ? new
+            {
+                expectedInnerMm = scale.ExpectedInnerMm,
+                expectedOuterMm = scale.ExpectedOuterMm,
+                expectedPitchUm = scale.ExpectedPitchUm,
+                impliedInnerScale = scale.ImpliedInnerScale,
+                impliedOuterScale = scale.ImpliedOuterScale,
+                impliedPitchScale = scale.ImpliedPitchScale,
+                declaredCapacityScale = scale.ImpliedCapacityScale,
+                tolerance = scale.Tolerance,
+                consistent = scale.Consistent,
+                message = scale.Message,
+            } : null,
             points = result.Points.Select(p => new { lba = p.Lba, radiusMm = p.RadiusMm, weight = p.Weight }),
         };
         File.WriteAllText(path, JsonSerializer.Serialize(document, new JsonSerializerOptions { WriteIndented = true }));

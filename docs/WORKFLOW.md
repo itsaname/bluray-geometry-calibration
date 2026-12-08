@@ -68,6 +68,20 @@ calibration. The report therefore contains:
 Preset output defaults to `--cubic-mode zero`. `fit` writes the diagnostic point estimate and
 marks it `diagnosticOnly`; `bound` writes zero unless the coefficients are identified.
 
+## Scale consistency
+
+The timing ruler is `30066.75 x 74.5 nm`. A common-mode error in that product scales every
+radius and the pitch together and cannot be detected from timing alone. `calibrate` and `fit`
+therefore compare the measured geometry with the format nominal values (24/58 mm, 0.32 um) and report;
+capacity is the declared profile (12,219,392), not a timing measurement:
+
+- `impliedInnerScale`, `impliedOuterScale`, `impliedPitchScale`, `declaredCapacityScale`;
+- `consistent` from the three timing scales within `--scale-tolerance` (default 0.5 %);
+- a message that explicitly says this cannot distinguish a wrong ruler from a non-standard disc.
+
+`--strict-scale` exits 6 when the check fails. The pipeline records `scaleConsistent` in
+`summary.json`; it is a format check, not an absolute scale proof.
+
 ## Failure handling
 
 - Bad LBA / hang: stop, eject, add `--exclude-lba` to `calibrate` and rerun that stage.
