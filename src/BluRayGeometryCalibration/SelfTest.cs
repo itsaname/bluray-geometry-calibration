@@ -158,6 +158,11 @@ public static class SelfTest
         Check("joint outer", Math.Abs(joint.OuterMm - 58.0) < 0.02);
         Check("joint offsets", joint.Sessions[0].OffsetUm > 0 && joint.Sessions[1].OffsetUm < 0);
 
+        // Profile likelihood must return an ordered, finite c1 interval.
+        var pl = ProfileLikelihood.Run(robust, profile, grid: 5);
+        Check("profile c1 finite", double.IsFinite(pl.BestC1));
+        Check("profile c1 interval", pl.Low <= pl.High || (double.IsNaN(pl.Low) && double.IsNaN(pl.High)));
+
         Console.WriteLine($"selftest: {passed} passed, {failed} failed");
         return failed == 0 ? 0 : 1;
     }

@@ -87,6 +87,8 @@ internal static class Program
               --profile-monotone  Constrain the pitch profile to a monotone radius
               --bootstrap <n>      Bootstrap CI for endpoints and cubic (fit command)
               --bootstrap-json <f> Write bootstrap CI as JSON
+              --profile-likelihood Profile-likelihood CI for cubic c1
+              --profile-likelihood-json <f> Write the c1 profile as JSON
               --json <file>        Write full result as JSON
               --csv <file>         Write measured (LBA, radius, weight) points
               --dis-preset <file>  Write a DIS schema-v4 preset document
@@ -177,6 +179,8 @@ internal static class Program
         bool profileMonotone = false;
         int bootstrap = 0;
         string? bootstrapJson = null;
+        bool profileLikelihood = false;
+        string? profileLikelihoodJson = null;
         uint sectors = 12_219_392;
         bool cubic = false;
         for (int i = 0; i < args.Length; i++)
@@ -191,6 +195,8 @@ internal static class Program
                 case "--profile-monotone": profileMonotone = true; break;
                 case "--bootstrap" when i + 1 < args.Length: bootstrap = int.Parse(args[++i]); break;
                 case "--bootstrap-json" when i + 1 < args.Length: bootstrapJson = args[++i]; break;
+                case "--profile-likelihood": profileLikelihood = true; break;
+                case "--profile-likelihood-json" when i + 1 < args.Length: profileLikelihoodJson = args[++i]; break;
                 case "--sectors" when i + 1 < args.Length: sectors = uint.Parse(args[++i]); break;
                 case "--cubic": cubic = true; break;
                 default: throw new ArgumentException($"unknown option '{args[i]}'");
@@ -226,6 +232,17 @@ internal static class Program
             File.WriteAllText(profilePath, JsonSerializer.Serialize(pitch, profileOptions));
             Console.WriteLine($"pitch profile: lambda={pitch.Lambda} rms={pitch.RmsMm:F4} mm " +
                               $"linearRms={pitch.LinearRmsMm:F4} mm wrote {profilePath}");
+        }
+        if (profileLikelihood)
+        {
+            var pl = ProfileLikelihood.Run(result.Points, profile);
+            Console.WriteLine($"profile c1: best={pl.BestC1:E3} 1sigma=[{pl.Low:E3}, {pl.High:E3}]");
+            if (profileLikelihoodJson is not null)
+            {
+                var options = new JsonSerializerOptions { WriteIndented = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+                File.WriteAllText(profileLikelihoodJson, JsonSerializer.Serialize(pl, options));
+                Console.WriteLine("wrote " + profileLikelihoodJson);
+            }
         }
         if (bootstrap > 0)
         {

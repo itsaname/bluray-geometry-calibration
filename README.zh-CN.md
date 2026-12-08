@@ -49,7 +49,7 @@ inner=23.9885 mm outer=58.0040 mm pitch=0.3201 um rms=0.0212 mm points=59 suspec
 - `calibrate --multi-spacing`：按 Fisher 权重组合 32/64/96 扇区间隔（信息量 1.0–1.25×）；
 - `joint a.json b.json ...`：跨会话联合拟合同一条螺旋，每会话独立 scale/offset；
 - `band` 默认用全局 Viterbi 整数展开，单区间 ±1 圈错误不再累积；
-- `fit --profile-monotone` 输出单调形状约束的 pitch 剖面；`fit --bootstrap 200` 给诚实 CI；
+- `fit --profile-monotone` 输出单调形状约束的 pitch 剖面；`fit --bootstrap 200` / `--profile-likelihood` 给诚实 CI；
 - 信息上限与验证见 `analysis/timing-information.md`、`analysis/advanced-algorithms.md`。
 
 ## 原理

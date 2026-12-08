@@ -50,6 +50,13 @@ c1 -5.75e-4 [-1.0e-3, 1.0e-3]
 
 cubic 区间覆盖整个允许范围，直接说明“有字段、没信息”。
 
+## 5b. Profile likelihood（c1）
+
+- 代码：`ProfileLikelihood.cs`，`fit --profile-likelihood [--profile-likelihood-json out.json]`
+- 对每个固定 `c1`，用有界 Nelder-Mead 重新优化 `inner/outer/c2/c3`，得到 RSS profile 与 Δχ²=1 区间。
+- 120 点实测：`best c1 = -1.0e-3`（撞边界），1σ 区间 `[-1.0e-3, +1.0e-3]`，与 bootstrap 的 `[-1.0e-3, +1.0e-3]` 一致。
+- 结论：c1 在允许范围整体不可辨；profile 与 bootstrap 互相验证。
+
 ## 6. 层次/多盘
 
 - `analyze` 的 shrinkage 已给出组间/组内分解；`joint` 提供会话级 scale/offset。
