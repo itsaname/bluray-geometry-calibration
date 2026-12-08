@@ -61,6 +61,11 @@ internal static class Program
               --start-frac <f>     First band position (default 0.02)
               --end-frac <f>       Last band position (default 0.92)
               --speed <kbps>       SET CD SPEED before scanning (0 = leave as is)
+              --progress <file>    Append per-point progress (diagnoses hangs)
+              --scsi-timeout <s>   SCSI command timeout (default 30, use 5 for fragile drives)
+              --no-fua             Do not set FUA (diagnostic for failing reads)
+              --delay-ms <ms>      Delay between points (default 0)
+              --exclude-lba a-b    Skip this absolute LBA range (repeatable)
               --period-scale <f>   Scale the measured period (sensitivity test)
               --fixed-period-ms <x> Use this period and skip re-estimation (controlled test)
               --cubic-model <file> Use the cubic fit from a calibration JSON as radius model
@@ -90,6 +95,10 @@ internal static class Program
     {
         string? drive = null, json = null, csv = null, disPreset = null, disMerge = null;
         int speed = 0;
+        string? progressFile = null;
+        int scsiTimeout = 30, delayMs = 0;
+        bool noFua = false;
+        var exclude = new List<(uint Start, uint End)>();
         int points = 60, angles = 6, reps = 16;
         double maxFraction = 0.92;
         bool cubic = false, quiet = false;
@@ -107,6 +116,16 @@ internal static class Program
                 case "--dis-preset" when i + 1 < args.Length: disPreset = args[++i]; break;
                 case "--dis-merge" when i + 1 < args.Length: disMerge = args[++i]; break;
                 case "--speed" when i + 1 < args.Length: speed = int.Parse(args[++i]); break;
+                case "--progress" when i + 1 < args.Length: progressFile = args[++i]; break;
+                case "--scsi-timeout" when i + 1 < args.Length: scsiTimeout = int.Parse(args[++i]); break;
+                case "--no-fua": noFua = true; break;
+                case "--delay-ms" when i + 1 < args.Length: delayMs = int.Parse(args[++i]); break;
+                case "--exclude-lba" when i + 1 < args.Length:
+                {
+                    var parts = args[++i].Split('-');
+                    if (parts.Length == 2) exclude.Add((uint.Parse(parts[0]), uint.Parse(parts[1])));
+                    break;
+                }
                 case "--cubic": cubic = true; break;
                 case "--quiet": quiet = true; break;
                 default: throw new ArgumentException($"unknown option '{args[i]}'");
@@ -114,12 +133,29 @@ internal static class Program
         }
         if (drive is null) throw new ArgumentException("--drive is required");
 
+        SptiDrive.TimeoutSeconds = scsiTimeout;
         using var reader = SptiDrive.Open(drive);
+        if (noFua)
+        {
+            reader.SetFua(false);
+            Console.Error.WriteLine("warning: FUA disabled; completion timestamps may include cache effects");
+        }
         if (speed > 0 && !reader.SetSpeed((ushort)speed))
             Console.Error.WriteLine($"warning: SET CD SPEED {speed} kB/s failed (status {reader.LastStatus})");
         var profile = DiscProfile.BluRay(reader.Capacity);
         Action<string>? log = quiet ? null : line => Console.WriteLine("  " + line);
-        var result = SlopeCalibration.Run(reader, profile, points, angles, reps, maxFraction, log);
+        StreamWriter? progress = null;
+        if (progressFile is not null)
+        {
+            progress = new StreamWriter(progressFile, append: true) { AutoFlush = true };
+            var baseLog = log;
+            log = line =>
+            {
+                baseLog?.Invoke(line);
+                progress.WriteLine(line);
+            };
+        }
+        var result = SlopeCalibration.Run(reader, profile, points, angles, reps, maxFraction, delayMs, exclude, log);
         if (cubic) result = SlopeCalibration.FitPoints(result.Points, profile, cubic: true);
         Print(result);
         if (json is not null) WriteJson(result, profile, json);

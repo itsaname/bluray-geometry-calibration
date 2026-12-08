@@ -15,10 +15,11 @@ public sealed class SptiDrive : ITimedReadDrive, IDisposable
     private const uint IoctlScsiPassThroughDirect = 0x4D014;
 
     private readonly SafeFileHandle _handle;
-    private readonly bool _fua;
+    private bool _fua;
 
     public uint Capacity { get; }
     public bool SupportsFua => _fua;
+    public void SetFua(bool value) => _fua = value;
 
     private SptiDrive(SafeFileHandle handle, uint capacity, bool fua)
     {
@@ -56,6 +57,7 @@ public sealed class SptiDrive : ITimedReadDrive, IDisposable
     }
 
     public byte LastStatus { get; private set; }
+    public static int TimeoutSeconds { get; set; } = 30;
 
     public bool TryReadBlocks(uint lba, ushort blocks, byte[] buffer, out double completionNs)
     {
@@ -163,7 +165,7 @@ public sealed class SptiDrive : ITimedReadDrive, IDisposable
                 SenseInfoLength = senseLength,
                 DataIn = (byte)(dataIn ? 1 : 0),
                 DataTransferLength = (uint)data.Length,
-                TimeOutValue = 30,
+                TimeOutValue = (uint)Math.Clamp(TimeoutSeconds, 1, 120),
                 DataBuffer = pinned.AddrOfPinnedObject(),
                 SenseInfoOffset = (uint)structSize,
                 Cdb = PadCdb(cdb),

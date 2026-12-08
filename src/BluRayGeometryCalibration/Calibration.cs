@@ -58,6 +58,7 @@ public static class SlopeCalibration
 {
     public static CalibrationResult Run(ITimedReadDrive drive, DiscProfile profile,
         int points = 60, int angles = 6, int reps = 16, double maxFraction = 0.92,
+        int delayMs = 0, IReadOnlyList<(uint Start, uint End)>? exclude = null,
         Action<string>? log = null, CancellationToken cancel = default)
     {
         ArgumentNullException.ThrowIfNull(drive);
@@ -73,6 +74,7 @@ public static class SlopeCalibration
         foreach (int i in order)
         {
             cancel.ThrowIfCancellationRequested();
+            if (delayMs > 0) Thread.Sleep(delayMs);
             double frac = 0.02 + (maxFraction - 0.02) * i / Math.Max(1, points - 1);
             double rNominal = Math.Sqrt(24.0 * 24.0 + (58.0 * 58.0 - 24.0 * 24.0) * frac);
             // One cluster gives ~170 deg at the inner radius but only ~100 deg mid-disc;
@@ -80,6 +82,12 @@ public static class SlopeCalibration
             uint delta = rNominal < 47.0 ? profile.AlignSectors : profile.AlignSectors * 2;
             uint lba = Align((uint)(total * frac), profile.AlignSectors);
             if (lba + delta >= total) continue;
+            bool Blocked(uint x) => exclude is not null && exclude.Any(r => x >= r.Start && x <= r.End);
+            if (Blocked(lba) || Blocked(lba + delta))
+            {
+                log?.Invoke($"skip LBA {lba}: excluded range");
+                continue;
+            }
             double sectorsPerTurn = 2 * Math.PI * rNominal / (profile.SectorBits * bit);
             double expectedThetaRad = delta * profile.SectorBits * bit / rNominal;
             var radii = new List<(double Radius, double Weight)>(angles);
@@ -88,6 +96,8 @@ public static class SlopeCalibration
             {
                 uint probe = lba + (uint)Math.Round(k * sectorsPerTurn / angles);
                 if (probe + delta >= total) break;
+                if (Blocked(probe) || Blocked(probe + delta)) continue;
+                log?.Invoke($"measure LBA {probe} -> {probe + delta}");
                 var measured = Measure(drive, probe, probe + delta, reps, expectedThetaRad, cancel);
                 if (measured is null) continue;
                 var (phase, sigma, coherence, periodMs) = measured.Value;
