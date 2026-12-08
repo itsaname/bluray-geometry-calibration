@@ -476,7 +476,8 @@ internal static class Program
         }
         var result = BandScan.Run(reader, profile, bands, length, chunk, start, end, speed, label, gapMs, innerMm, outerMm, periodScale, radiusModel, fixedPeriodMs,
             line => Console.WriteLine("  " + line));
-        Console.WriteLine($"bands={result.Bands.Count} meanResidual={result.MeanResidualTurns:F4} turns " +
+        Console.WriteLine($"bands={result.Bands.Count} rejected={result.RejectedBands} " +
+                          $"meanResidual={result.MeanResidualTurns:F4} turns " +
                           $"maxAbs={result.MaxAbsResidualTurns:F4} meanRadiusDelta={result.MeanRadiusDeltaMm:F4} mm " +
                           $"maxAbs={result.MaxAbsRadiusDeltaMm:F4} mm");
         var options = new JsonSerializerOptions
@@ -492,9 +493,9 @@ internal static class Program
         if (csv is not null)
         {
             using var writer = new StreamWriter(csv);
-            writer.WriteLine("startLba,endLba,chunks,failures,periodStartMs,periodEndMs,periodFitRmsPercent,meanChunkMs,measuredTurns,modelTurns,residualTurns,measuredRadiusMm,modelRadiusMm");
+            writer.WriteLine("startLba,endLba,chunks,failures,periodStartMs,periodEndMs,periodFitRmsPercent,meanChunkMs,measuredTurns,modelTurns,residualTurns,measuredRadiusMm,modelRadiusMm,retried");
             foreach (var band in result.Bands)
-                writer.WriteLine($"{band.StartLba},{band.EndLba},{band.Chunks},{band.Failures},{band.PeriodStartMs:F4},{band.PeriodEndMs:F4},{band.PeriodFitRmsPercent:F3},{band.MeanChunkMs:F5},{band.MeasuredTurns:F6},{band.ModelTurns:F6},{band.ResidualTurns:F6},{band.MeasuredRadiusMm:F6},{band.ModelRadiusMm:F6}");
+                writer.WriteLine($"{band.StartLba},{band.EndLba},{band.Chunks},{band.Failures},{band.PeriodStartMs:F4},{band.PeriodEndMs:F4},{band.PeriodFitRmsPercent:F3},{band.MeanChunkMs:F5},{band.MeasuredTurns:F6},{band.ModelTurns:F6},{band.ResidualTurns:F6},{band.MeasuredRadiusMm:F6},{band.ModelRadiusMm:F6},{band.Retried}");
             Console.WriteLine("wrote " + csv);
         }
         return 0;

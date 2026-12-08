@@ -224,13 +224,18 @@ public static class SlopeCalibration
         double chosen = periodNs;
         if (expectedThetaRad <= 1e-6 || diffs.Count < 6) return chosen;
         double target = expectedThetaRad / (2 * Math.PI);
-        double bestScore = double.MaxValue;
+        double bestDistance = double.MaxValue;
+        double bestCandidate = periodNs;
+        double longestWithinTolerance = 0;
         for (int multiple = 1; multiple <= 8; multiple++)
         {
             foreach (double candidate in new[] { periodNs * multiple, periodNs / multiple })
             {
                 if (candidate is < 2e6 or > 120e6) continue;
-                if (PhaseMath.Coherence(times, candidate) < coherence * 0.98) continue;
+                // Do NOT require the candidate to match the periodogram coherence: a
+                // subharmonic can have high coherence and would win. The completion-time
+                // difference is the physical constraint, so score only its phase target.
+                if (PhaseMath.Coherence(times, candidate) < 0.5) continue;
                 double re = 0, im = 0;
                 foreach (double diff in diffs)
                 {
@@ -244,15 +249,15 @@ public static class SlopeCalibration
                 if (meanFraction < 0) meanFraction += 1;
                 double distance = Math.Abs(meanFraction - target);
                 distance = Math.Min(distance, 1 - distance);
-                if (distance < bestScore)
-                {
-                    bestScore = distance;
-                    chosen = candidate;
-                }
+                if (distance < bestDistance) { bestDistance = distance; bestCandidate = candidate; }
+                if (distance <= 0.02) longestWithinTolerance = Math.Max(longestWithinTolerance, candidate);
             }
         }
-        return chosen;
+        // Explicit precedence: the longest phase-consistent candidate wins; if none is
+        // within 5 degrees, fall back to the closest phase match.
+        return longestWithinTolerance > 0 ? longestWithinTolerance : bestCandidate;
     }
+
     private sealed record FitStats(double A, double B, double RmsMm, double[] Residuals,
         double Weight, int Kept, int Input, double VarA, double VarB, double CovAb,
         double UnweightedRms, double ReducedChi2);

@@ -118,9 +118,9 @@ public static class SelfTest
         var raw = new double[100];
         var expected = new double[100];
         for (int i = 0; i < raw.Length; i++) { expected[i] = 0.4; raw[i] = 0.4; }
-        raw[50] = 1.0;
+        raw[50] = 1.4;
         var unwrapped = ViterbiUnwrap.Unwrap(raw, expected);
-        Check("viterbi turns", Math.Abs(unwrapped.Turns - 39.6) < 0.05);
+        Check("viterbi turns", Math.Abs(unwrapped.Turns - 40.0) < 0.05);
 
         // Shape-constrained profile: negative local slopes are projected away.
         var monotonePoints = new List<CalibrationPoint>();

@@ -23,12 +23,12 @@ joint: inner=24.0063 outer=58.0117 pitch=0.3201 rms=0.0154 mm
 
 三个会话的 scale 差约 0.04%、offset 差约 34 µm；联合几何与单会话均值一致。
 
-## 3. Viterbi 整数展开
+## 3. 整数展开
 
-- 代码：`ViterbiUnwrap.cs`；`band` 默认使用。
-- 作用：单个区间 ±1 圈错误不再污染后续 winding；DP 代价为残差平方 + 整数跳变罚。
-- 自检：100 区间中一个半圈错误，Viterbi 恢复到 39.6 圈；贪心会偏移。
-- 说明：短 band 冒烟因样本不足返回 “No usable band”，未做硬件统计验证；合成测试通过。
+- 代码：`ViterbiUnwrap.cs`；`band` 调用它且 `jumpPenalty=0`，因此在正常区间等价于带物理约束的逐区间取整；没有单独的残差钳位。
+- 自检：100 个区间、一个 +1 圈离群，恢复 40.0 圈。
+- 审计指出原 DP 有 in-place cost 更新错误，已改为双缓冲；默认 jumpPenalty=0，并强制 k≥0、0<dtheta≤max(1, expected+0.25)。
+- 说明：band 使用 `ViterbiUnwrap`，但 `jumpPenalty=0`，等价于带物理约束的逐区间取整；有效性门决定 band 是否被采纳。
 
 ## 4. 形状约束 pitch 剖面
 
@@ -78,7 +78,7 @@ cubic 区间覆盖整个允许范围，直接说明“有字段、没信息”�
 | Fisher 设计/信息界 | 完成 | `timing-information.md`；解析 SE(inner/outer)=3.75/4.12 µm，实测 3.45/3.12 µm，差 8–24% |
 | 多间距 | 完成 | `--multi-spacing` 冒烟；现实增益 1.0–1.25×（仅外圈有两个可用间隔） |
 | 联合估计 | 完成 | 三会话 scale ±0.04%、offset ±19 µm，几何与均值一致 |
-| 整数展开 | 完成（合成） | Viterbi 自检恢复 39.6 圈；硬件长 band 未重跑 |
+| 整数展开 | 完成（合成）/部分（硬件） | 自检 40.0 圈；硬件 3 个有效 band 残差 0.14/0.36/0.47 圈，1 段因周期/转速不一致被拒绝 |
 | 单调剖面 | 完成 | 120 点全 pitch≥0，RMS 0.0167 mm |
 | Bootstrap / Profile | 完成 | c1 区间均为 [-1e-3,+1e-3] |
 | 层次/多盘 | 部分 | `joint` 会话级；跨盘未合并 cubic |
@@ -87,3 +87,19 @@ cubic 区间覆盖整个允许范围，直接说明“有字段、没信息”�
 ## 9. 结论
 
 代码层面已实现计划中的全部可执行项；唯一未完成的是硬件长 band 的统计验收（合成测试通过），以及跨盘 cubic 共享（不建议）。
+
+## 10. 硬件 band 结果（新盘，2026-12-08，最终）
+
+```
+band 0: residual=+0.4668 turns, r=26.9489/26.9589 mm, period=11.904 ms, retried=0, unwrap=0
+band 1: residual=+0.1384 turns, r=31.7066/31.7108 mm, period=9.012 ms,  retried=0, unwrap=0
+band 2: rejected (residual=-229.44, r=46.595/35.838, unwrap=5/1561)
+band 3: residual=+0.3569 turns, r=39.5209/39.5368 mm, period=11.903 ms, retried=0, unwrap=0
+bands=3 rejected=1 meanResidual=+0.3207 turns maxAbs=0.4668
+meanRadiusDelta=-0.0101 mm maxAbs=0.0158 mm
+```
+
+- 有效性门拒绝了周期/转速不一致的 band 2；三个有效 band 残差 0.14–0.47 圈；
+- 单次半径偏差最大 0.016 mm，但同命令两次运行 band 0 相差约 0.041 mm，所以可重复性是 **0.03–0.05 mm**，不是 0.016 mm 的绝对精度；
+- 半径仍以标称 24/58 模型为锚，band 1 的 9.012 ms 是转速状态差异，不是整数谐波；
+- 结论：band 是 ~0.03–0.05 mm 的一致性检查，未达 0.1 圈绝对精度。

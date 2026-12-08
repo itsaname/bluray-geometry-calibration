@@ -3,18 +3,18 @@ namespace BluRayGeometryCalibration;
 /// <summary>
 /// Global integer unwrapping of band phases by dynamic programming (Viterbi).
 ///
-/// Each interval gives raw = dt/T = k + dtheta with an unknown integer k. The greedy choice
-/// k = round(raw - expected) is locally optimal but a single noisy interval can jump by one
-/// turn and bias the whole band. This DP chooses the integer sequence that minimizes
-/// sum (raw - k - expected)^2 plus a small penalty for integer jumps, so an isolated outlier
-/// is absorbed instead of shifting the cumulative winding.
+/// Each interval gives raw = dt/T = k + dtheta with an unknown integer k. The DP enforces
+/// physical feasibility (k >= 0, 0 < dtheta <= max(1, expected + 0.25)) and, with the default
+/// jumpPenalty = 0, reduces to per-interval rounding with those bounds. It is kept as a
+/// general integer-unwrapping primitive; the band path deliberately uses penalty 0 because
+/// this drive's latency jumps are not sparse.
 /// </summary>
 public static class ViterbiUnwrap
 {
     public readonly record struct Result(double Turns, int Outliers, int Intervals);
 
     public static Result Unwrap(IReadOnlyList<double> rawTurns, IReadOnlyList<double> expectedTurns,
-        double jumpPenalty = 1.0, int candidates = 2)
+        double jumpPenalty = 0.0, int candidates = 2)
     {
         if (rawTurns.Count != expectedTurns.Count)
             throw new ArgumentException("raw and expected must have the same length.");
@@ -22,7 +22,8 @@ public static class ViterbiUnwrap
         if (n == 0) return new Result(0, 0, 0);
         candidates = Math.Clamp(candidates, 1, 4);
         int states = 2 * candidates + 1;
-        var costs = new double[states];
+        var previousCosts = new double[states];
+        var nextCosts = new double[states];
         var previous = new int[n, states];
         var baseK = new int[n];
         for (int i = 0; i < n; i++)
@@ -31,27 +32,34 @@ public static class ViterbiUnwrap
             for (int s = 0; s < states; s++)
             {
                 int k = baseK[i] + s - candidates;
-                double local = rawTurns[i] - k - expectedTurns[i];
+                double dtheta = rawTurns[i] - k;
+                double local = dtheta - expectedTurns[i];
+                // Physical constraints: latency k >= 0 and the remaining arc 0 < dtheta <= max(1, expected+0.25).
+                double maxTheta = Math.Max(1.0, expectedTurns[i] + 0.25);
+                double localCost = (k < 0 || dtheta <= 0 || dtheta > maxTheta)
+                    ? 1e6 : local * local;
                 double best = double.PositiveInfinity;
                 int bestPrev = 0;
                 if (i == 0)
                 {
-                    best = local * local;
+                    best = localCost;
                 }
                 else
                 {
                     for (int p = 0; p < states; p++)
                     {
                         int pk = baseK[i - 1] + p - candidates;
-                        double value = costs[p] + jumpPenalty * Math.Abs(k - pk);
+                        double value = previousCosts[p] + jumpPenalty * Math.Abs(k - pk);
                         if (value < best) { best = value; bestPrev = p; }
                     }
-                    best += local * local;
+                    best += localCost;
                 }
-                costs[s] = best;
+                nextCosts[s] = best;
                 previous[i, s] = bestPrev;
             }
+            (previousCosts, nextCosts) = (nextCosts, previousCosts);
         }
+        var costs = previousCosts;
         int state = 0;
         for (int s = 1; s < states; s++) if (costs[s] < costs[state]) state = s;
         var chosen = new int[n];

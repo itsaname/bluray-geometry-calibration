@@ -5,9 +5,10 @@ namespace BluRayGeometryCalibration;
 /// <summary>
 /// Contiguous band scan. A READ command on this drive has a rotational latency of several
 /// turns, so elapsed time is not the winding: unwrap the phase increment of each consecutive
-/// completion instead. The spindle period is measured at several positions in the band and a
-/// linear T(lba) fit is used; failed reads are retried and, if they persist, bridged with the
-/// nominal angle for the skipped chunks.
+/// completion instead. The spindle period is measured at five positions in each band and a
+/// linear T(lba) fit is used. Recovered retries are dropped (their error-recovery time is not
+/// a whole number of turns); persistent failures are bridged with the model angle. A band is
+/// rejected unless its residual, radius and unwrap count are physically consistent.
 /// </summary>
 public static class BandScan
 {
@@ -15,13 +16,15 @@ public static class BandScan
         uint StartLba, uint EndLba, int Chunks, int Failures,
         double PeriodStartMs, double PeriodEndMs, double PeriodFitRmsPercent,
         double MeanChunkMs, double MeasuredTurns, double ModelTurns,
-        double ResidualTurns, double MeasuredRadiusMm, double ModelRadiusMm);
+        double ResidualTurns, double MeasuredRadiusMm, double ModelRadiusMm,
+        int Retried);
 
     public sealed record Result(
         string Label, int SpeedKbps, uint TotalSectors,
         IReadOnlyList<Band> Bands,
         double MeanResidualTurns, double MaxAbsResidualTurns,
-        double MeanRadiusDeltaMm, double MaxAbsRadiusDeltaMm);
+        double MeanRadiusDeltaMm, double MaxAbsRadiusDeltaMm,
+        int RejectedBands, IReadOnlyList<string> RejectedReasons);
 
     public static Result Run(ITimedReadDrive drive, DiscProfile profile,
         int bands = 20, int lengthSectors = 100_000, int chunk = 32,
@@ -37,9 +40,10 @@ public static class BandScan
         double bit = profile.BitMm;
         chunk = Math.Max(8, chunk);
         var results = new List<Band>();
+        var rejected = new List<string>();
         double span = (endFraction - startFraction) * total;
         int stride = Math.Max(chunk, (int)(span / Math.Max(1, bands)) / chunk * chunk);
-        int chunkBits = chunk * (int)profile.SectorBits;
+        double chunkBits = chunk * profile.SectorBits;
         double RadiusAt(double lba)
         {
             if (radiusModel is not null) return Math.Max(1.0, radiusModel(lba));
@@ -74,11 +78,13 @@ public static class BandScan
                     uint probe = (uint)(start + (end - start) * f);
                     probe = Math.Min(probe, end - profile.AlignSectors - 1);
                     probe = probe / 32 * 32;
-                    var measured = MeasurePeriod(drive, profile, probe, 32, cancel);
+                    double expectedTheta = profile.AlignSectors * profile.SectorBits * profile.BitMm / RadiusAt(probe);
+                    var measured = MeasurePeriod(drive, profile, probe, 32, expectedTheta, cancel);
                     if (measured is { } period) periodPoints.Add((probe, period.PeriodNs));
                 }
                 if (periodPoints.Count < 2)
                 {
+                    rejected.Add($"band {b}: period unavailable");
                     log?.Invoke($"band {b}: period unavailable, skipped");
                     continue;
                 }
@@ -89,17 +95,18 @@ public static class BandScan
 
             var buffer = new byte[chunk * 2048];
             var samples = new List<(uint Lba, double Time)>(1024);
-            int failures = 0, maxChunks = (int)((end - start) / (uint)chunk);
+            int failures = 0, retried = 0, maxChunks = (int)((end - start) / (uint)chunk);
             for (uint lba = start; lba + (uint)chunk <= end; lba += (uint)chunk)
             {
                 cancel.ThrowIfCancellationRequested();
                 if (gapMs > 0) Thread.Sleep(gapMs);
-                bool ok = false;
+                bool ok = false, recovered = false;
                 double ns = 0;
                 for (int attempt = 0; attempt < 3 && !ok; attempt++)
                 {
                     ok = drive.TryReadBlocks(lba, (ushort)chunk, buffer, out ns);
                     if (!ok) Thread.Sleep(20);
+                    else if (attempt > 0) recovered = true;
                 }
                 if (!ok)
                 {
@@ -107,10 +114,14 @@ public static class BandScan
                     if (failures > Math.Max(8, maxChunks / 20)) break;
                     continue;
                 }
+                // A retry folds the drive's error-recovery time into the interval; that time
+                // is not a whole number of turns, so drop the interval instead of bridging it.
+                if (recovered) { retried++; continue; }
                 samples.Add((lba, ns));
             }
             if (samples.Count < 8)
             {
+                rejected.Add($"band {b}: only {samples.Count} chunks");
                 log?.Invoke($"band {b}: only {samples.Count} chunks, skipped");
                 continue;
             }
@@ -130,14 +141,14 @@ public static class BandScan
                 expectedTurns.Add(arc / (2 * Math.PI * nominalRadius));
                 totalArc += arc;
             }
-            if (rawTurns.Count == 0) continue;
-            // Global integer unwrapping: a single noisy interval is absorbed instead of
-            // shifting every later interval by one turn.
+            if (rawTurns.Count == 0) { rejected.Add($"band {b}: no intervals"); continue; }
+            // Integer unwrapping with physical bounds; with penalty 0 this is per-interval
+            // rounding, and an outlier is counted rather than fitted away.
             var unwrapped = ViterbiUnwrap.Unwrap(rawTurns, expectedTurns);
             double measuredTurns = unwrapped.Turns;
             int intervals = unwrapped.Intervals;
             int unwrapOutliers = unwrapped.Outliers;
-            if (measuredTurns <= 1e-9) continue;
+            if (measuredTurns <= 1e-9) { rejected.Add($"band {b}: zero winding"); continue; }
             double measuredRadius = totalArc / (2 * Math.PI * measuredTurns);
             double modelTurns = 0, modelRadiusSum = 0;
             int modelCount = 0;
@@ -156,21 +167,38 @@ public static class BandScan
             }
             double modelRadius = modelCount > 0 ? modelRadiusSum / modelCount : 0;
             double residual = measuredTurns - modelTurns;
+            // Reject physically impossible or period-biased bands instead of publishing them.
+            bool valid = fitRmsPercent <= 0.5
+                && measuredRadius is > 20 and < 62
+                && Math.Abs(measuredRadius - modelRadius) < 3.0
+                && Math.Abs(residual) <= Math.Max(2.0, 0.005 * Math.Abs(modelTurns))
+                && unwrapOutliers <= Math.Max(4, 0.01 * intervals);
+            if (!valid)
+            {
+                string reason = string.Create(CultureInfo.InvariantCulture,
+                    $"band {b}: residual={residual:F2}, r={measuredRadius:F3}/{modelRadius:F3}, rms={fitRmsPercent:F2}%, unwrap={unwrapOutliers}/{intervals}, retried={retried}");
+                rejected.Add(reason);
+                log?.Invoke("rejected " + reason);
+                continue;
+            }
             double meanTau = (samples[^1].Time - samples[0].Time) / Math.Max(1, samples.Count - 1);
             results.Add(new Band(start, end, samples.Count, failures,
                 tStart / 1e6, tEnd / 1e6, fitRmsPercent, meanTau / 1e6,
-                measuredTurns, modelTurns, residual, measuredRadius, modelRadius));
+                measuredTurns, modelTurns, residual, measuredRadius, modelRadius, retried));
             log?.Invoke(string.Create(CultureInfo.InvariantCulture,
                 $"band {b}: winding={measuredTurns:F4} model={modelTurns:F4} residual={residual:F4} turns " +
                 $"r={measuredRadius:F4}/{modelRadius:F4} mm period={tStart / 1e6:F3}-{tEnd / 1e6:F3} ms " +
-                $"fit={fitRmsPercent:F2}% failures={failures} unwrap={unwrapOutliers}"));
+                $"fit={fitRmsPercent:F2}% failures={failures} retried={retried} unwrap={unwrapOutliers}"));
         }
-        if (results.Count == 0) throw new InvalidOperationException("No usable band.");
+        if (results.Count == 0)
+            throw new InvalidOperationException("No usable band" +
+                (rejected.Count > 0 ? ": " + string.Join("; ", rejected) : "."));
         double meanResidual = results.Average(v => v.ResidualTurns);
         double maxResidual = results.Max(v => Math.Abs(v.ResidualTurns));
         double meanDelta = results.Average(v => v.MeasuredRadiusMm - v.ModelRadiusMm);
         double maxDelta = results.Max(v => Math.Abs(v.MeasuredRadiusMm - v.ModelRadiusMm));
-        return new Result(label, speedKbps, total, results, meanResidual, maxResidual, meanDelta, maxDelta);
+        return new Result(label, speedKbps, total, results, meanResidual, maxResidual, meanDelta, maxDelta,
+            rejected.Count, rejected);
     }
 
     private static (Func<double, double> At, double RmsPercent) FitPeriod(
@@ -210,12 +238,9 @@ public static class BandScan
     }
 
     private static PhaseMath.PeriodFit? MeasurePeriod(ITimedReadDrive drive, DiscProfile profile,
-        uint lba, int count, CancellationToken cancel)
+        uint lba, int count, double expectedTheta, CancellationToken cancel)
     {
         uint second = lba + profile.AlignSectors;
-        double fraction = lba / (double)profile.TotalSectors;
-        double radius = Math.Sqrt(24.0 * 24.0 + (58.0 * 58.0 - 24.0 * 24.0) * fraction);
-        double expectedTheta = profile.AlignSectors * profile.SectorBits * profile.BitMm / radius;
         var times = new List<double>(count);
         var diffs = new List<double>(count);
         for (int i = 0; i < count; i++)
