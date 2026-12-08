@@ -22,6 +22,7 @@ internal static class Program
                 "perioddiag" => PeriodDiag(args[1..]),
                 "analyze" => AnalyzeCommand(args[1..]),
                 "joint" => JointCommand(args[1..]),
+                "pipeline" => PipelineCommand(args[1..]),
                 "compare" => Compare(args[1..]),
                 "fit" => Fit(args[1..]),
                 "selftest" => SelfTest.Run(),
@@ -51,6 +52,7 @@ internal static class Program
               bluray-geometry-calibration calibrate --drive E: [options]
               bluray-geometry-calibration band --drive E: [options]
               bluray-geometry-calibration perioddiag --drive E: --lba-frac 0.05 --count 32 --reps 8
+              bluray-geometry-calibration pipeline --drive E: --profile best [--dry-run]
               bluray-geometry-calibration info --drive E: [--json out.json]
               bluray-geometry-calibration analyze file.json... [--json out.json]
               bluray-geometry-calibration joint a.json b.json [--json out.json]
@@ -66,6 +68,8 @@ internal static class Program
               --end-frac <f>       Last band position (default 0.92)
               --speed <kbps>       SET CD SPEED before scanning (0 = leave as is)
               --progress <file>    Append per-point progress (diagnoses hangs)
+              --cubic-mode <m>    zero|fit|bound cubic preset output (default zero; bound writes zero unless all coefficients identified)
+              --cubic-report <f>  Write timing-only cubic report JSON
               --scsi-timeout <s>   SCSI command timeout (default 30, use 5 for fragile drives)
               --no-fua             Do not set FUA (diagnostic for failing reads)
               --multi-spacing      Measure 32/64/96-sector spacings and combine by Fisher weight
@@ -91,6 +95,8 @@ internal static class Program
               --profile-monotone  Constrain the pitch profile to a monotone radius
               --bootstrap <n>      Bootstrap CI for endpoints and cubic (fit command)
               --bootstrap-json <f> Write bootstrap CI as JSON
+              --cubic-mode <m>    zero|fit|bound cubic preset output (default zero; bound writes zero unless all coefficients identified)
+              --cubic-report <f>  Write timing-only cubic report JSON
               --profile-likelihood Profile-likelihood CI for cubic c1
               --profile-likelihood-json <f> Write the c1 profile as JSON
               --json <file>        Write full result as JSON
@@ -105,7 +111,8 @@ internal static class Program
 
     private static int Calibrate(string[] args)
     {
-        string? drive = null, json = null, csv = null, disPreset = null, disMerge = null;
+        string? drive = null, json = null, csv = null, disPreset = null, disMerge = null, cubicReportPath = null;
+        CubicMode cubicMode = CubicMode.Zero;
         int speed = 0;
         string? progressFile = null;
         int scsiTimeout = 30, delayMs = 0;
@@ -127,6 +134,8 @@ internal static class Program
                 case "--csv" when i + 1 < args.Length: csv = args[++i]; break;
                 case "--dis-preset" when i + 1 < args.Length: disPreset = args[++i]; break;
                 case "--dis-merge" when i + 1 < args.Length: disMerge = args[++i]; break;
+                case "--cubic-mode" when i + 1 < args.Length: cubicMode = Enum.Parse<CubicMode>(args[++i], true); break;
+                case "--cubic-report" when i + 1 < args.Length: cubicReportPath = args[++i]; break;
                 case "--speed" when i + 1 < args.Length: speed = int.Parse(args[++i]); break;
                 case "--progress" when i + 1 < args.Length: progressFile = args[++i]; break;
                 case "--scsi-timeout" when i + 1 < args.Length: scsiTimeout = int.Parse(args[++i]); break;
@@ -173,13 +182,25 @@ internal static class Program
         Print(result);
         if (json is not null) WriteJson(result, profile, json);
         if (csv is not null) WriteCsv(result, csv);
-        WriteDis(result, profile, disPreset, disMerge);
+        if (cubicMode != CubicMode.Zero && result.Cubic is null)
+            result = result with { Cubic = CubicPitchFit.FitPoints(result.Points, profile) };
+        CubicReport.Result? cubicReport = null;
+        if (cubicMode == CubicMode.Bound || cubicReportPath is not null)
+            cubicReport = CubicReport.Run(result.Points, profile, 100);
+        if (cubicReportPath is not null)
+        {
+            var cubicOptions = new JsonSerializerOptions { WriteIndented = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase, NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowNamedFloatingPointLiterals };
+            File.WriteAllText(cubicReportPath, JsonSerializer.Serialize(cubicReport, cubicOptions));
+            Console.WriteLine("wrote " + cubicReportPath);
+        }
+        WriteDis(result, profile, disPreset, disMerge, cubicMode, cubicReport);
         return result.Suspect ? 5 : 0;
     }
 
     private static int Fit(string[] args)
     {
-        string? csv = null, json = null, disPreset = null, disMerge = null, profilePath = null;
+        string? csv = null, json = null, disPreset = null, disMerge = null, profilePath = null, cubicReportPath = null;
+        CubicMode cubicMode = CubicMode.Zero;
         bool profileMonotone = false;
         int bootstrap = 0;
         string? bootstrapJson = null;
@@ -195,6 +216,8 @@ internal static class Program
                 case "--json" when i + 1 < args.Length: json = args[++i]; break;
                 case "--dis-preset" when i + 1 < args.Length: disPreset = args[++i]; break;
                 case "--dis-merge" when i + 1 < args.Length: disMerge = args[++i]; break;
+                case "--cubic-mode" when i + 1 < args.Length: cubicMode = Enum.Parse<CubicMode>(args[++i], true); break;
+                case "--cubic-report" when i + 1 < args.Length: cubicReportPath = args[++i]; break;
                 case "--profile" when i + 1 < args.Length: profilePath = args[++i]; break;
                 case "--profile-monotone": profileMonotone = true; break;
                 case "--bootstrap" when i + 1 < args.Length: bootstrap = int.Parse(args[++i]); break;
@@ -224,7 +247,18 @@ internal static class Program
         var result = SlopeCalibration.FitPoints(points, profile, cubic);
         Print(result);
         if (json is not null) WriteJson(result, profile, json);
-        WriteDis(result, profile, disPreset, disMerge);
+        if (cubicMode != CubicMode.Zero && result.Cubic is null)
+            result = result with { Cubic = CubicPitchFit.FitPoints(result.Points, profile) };
+        CubicReport.Result? cubicReport = null;
+        if (cubicMode == CubicMode.Bound || cubicReportPath is not null)
+            cubicReport = CubicReport.Run(result.Points, profile, 100);
+        if (cubicReportPath is not null)
+        {
+            var cubicOptions = new JsonSerializerOptions { WriteIndented = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase, NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowNamedFloatingPointLiterals };
+            File.WriteAllText(cubicReportPath, JsonSerializer.Serialize(cubicReport, cubicOptions));
+            Console.WriteLine("wrote " + cubicReportPath);
+        }
+        WriteDis(result, profile, disPreset, disMerge, cubicMode, cubicReport);
         if (profilePath is not null)
         {
             var pitch = PitchProfile.Run(result.Points, profile, monotone: profileMonotone);
@@ -341,11 +375,41 @@ internal static class Program
         return 0;
     }
 
+
+    private static int PipelineCommand(string[] args)
+    {
+        string? drive = null, outputDir = null;
+        var profile = Pipeline.Profile.Best;
+        string stage = "all";
+        bool dryRun = false;
+        List<double>? states = null;
+        for (int i = 0; i < args.Length; i++)
+        {
+            switch (args[i])
+            {
+                case "--drive" when i + 1 < args.Length: drive = args[++i]; break;
+                case "--profile" when i + 1 < args.Length: profile = Enum.Parse<Pipeline.Profile>(args[++i], true); break;
+                case "--output-dir" when i + 1 < args.Length: outputDir = args[++i]; break;
+                case "--stage" when i + 1 < args.Length: stage = args[++i].ToLowerInvariant(); break;
+                case "--dry-run": dryRun = true; break;
+                case "--period-states" when i + 1 < args.Length:
+                    states = args[++i].Split(',').Select(v => double.Parse(v, CultureInfo.InvariantCulture)).ToList();
+                    break;
+                default: throw new ArgumentException($"unknown option '{args[i]}'");
+            }
+        }
+        if (drive is null) throw new ArgumentException("--drive is required");
+        if (stage is not ("all" or "geo" or "band" or "stats")) throw new ArgumentException("--stage must be all|geo|band|stats");
+        outputDir ??= Path.Combine("runs", DateTime.UtcNow.ToString("yyyyMMdd-HHmmss"));
+        return Pipeline.Run(profile, drive, outputDir, states, stage, dryRun);
+    }
+
     private static void WriteDis(CalibrationResult result, DiscProfile profile,
-        string? fragment, string? merge)
+        string? fragment, string? merge, CubicMode cubicMode = CubicMode.Zero,
+        CubicReport.Result? cubicReport = null)
     {
         if (fragment is null && merge is null) return;
-        var preset = DisPreset.CreatePreset(result, profile);
+        var preset = DisPreset.CreatePreset(result, profile, cubicMode: cubicMode, cubicReport: cubicReport);
         if (fragment is not null)
         {
             DisPreset.WriteFragment(fragment, preset);

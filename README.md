@@ -42,6 +42,8 @@ git clone <this repo>
 cd bluray-geometry-calibration
 dotnet build -c Release
 dotnet run -c Release --project src\BluRayGeometryCalibration -- selftest
+dotnet run -c Release --project src\BluRayGeometryCalibration -- pipeline --drive E: --profile best --output-dir runs\disc-A
+:: or a single geometry pass
 dotnet run -c Release --project src\BluRayGeometryCalibration -- calibrate --drive E: --json bd.json
 ```
 
@@ -209,6 +211,8 @@ process.
 ```bat
 dotnet build -c Release
 dotnet run -c Release --project src\BluRayGeometryCalibration -- selftest
+dotnet run -c Release --project src\BluRayGeometryCalibration -- pipeline --drive E: --profile best --output-dir runs\disc-A
+:: or a single geometry pass
 dotnet run -c Release --project src\BluRayGeometryCalibration -- calibrate --drive E: --json bd.json --csv points.csv
 ```
 

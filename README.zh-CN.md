@@ -35,6 +35,8 @@ rem 不需要光驱的自检
 dotnet run -c Release --project src\BluRayGeometryCalibration -- selftest
 
 rem 完整标定（默认 60 个半径 × 6 个角度，约 20–25 分钟）
+dotnet run -c Release --project src\BluRayGeometryCalibration -- pipeline --drive E: --profile best --output-dir runs\disc-A
+:: 或单次几何标定
 dotnet run -c Release --project src\BluRayGeometryCalibration -- calibrate --drive E: --json bd.json
 ```
 

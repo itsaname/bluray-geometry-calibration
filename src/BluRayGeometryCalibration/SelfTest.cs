@@ -202,6 +202,31 @@ public static class SelfTest
         var stableTheta = Enumerable.Repeat(0.4, 100).ToList();
         Check("discovery stable", PeriodStateDiscovery.Discover(stableDt, stableTheta, new[] { 20e6 }).Count == 1);
 
+
+        // Cubic report contract: point estimate, intervals and non-identification flag.
+        var cubicReport = CubicReport.Run(robust, profile, bootstrapReps: 30);
+        Check("cubic report precision class", cubicReport.PrecisionClass == "~1e-3");
+        Check("cubic report diagnostic", cubicReport.DiagnosticOnly);
+        Check("cubic report interval ordered", cubicReport.ProfileC1.Low <= cubicReport.ProfileC1.High
+            || (double.IsNaN(cubicReport.ProfileC1.Low) && double.IsNaN(cubicReport.ProfileC1.High)));
+
+        // Preset modes: zero must stay zero; fit must carry the fitted coefficients.
+        var linearResult = SlopeCalibration.FitPoints(robust, profile);
+        var cubicFit = CubicPitchFit.FitPoints(robust, profile);
+        var withCubic = linearResult with { Cubic = cubicFit };
+        var presetZero = DisPreset.CreatePreset(linearResult, profile);
+        Check("preset zero cubic", presetZero["pitchLinear"]!.GetValue<double>() == 0
+            && presetZero["pitchCubic"]!.GetValue<double>() == 0);
+        var presetFit = DisPreset.CreatePreset(withCubic, profile, cubicMode: CubicMode.Fit);
+        Check("preset fit cubic", presetFit["pitchCubic"]!.GetValue<double>() == cubicFit.Cubic);
+
+        // Pipeline planning must be deterministic and stage-filterable.
+        var bestSteps = Pipeline.Build(Pipeline.Profile.Best, "E:", "out");
+        Check("pipeline best steps", bestSteps.Count == 10);
+        Check("pipeline best has two calibrations", bestSteps.Count(s => s.Arguments.StartsWith("calibrate", StringComparison.Ordinal)) == 2);
+        var fastSteps = Pipeline.Build(Pipeline.Profile.Fast, "E:", "out", stage: "band");
+        Check("pipeline band stage", fastSteps.Count == 1 && fastSteps[0].Arguments.StartsWith("band", StringComparison.Ordinal));
+
         Console.WriteLine($"selftest: {passed} passed, {failed} failed");
         return failed == 0 ? 0 : 1;
     }

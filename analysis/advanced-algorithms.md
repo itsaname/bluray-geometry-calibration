@@ -138,3 +138,11 @@ bands=4 rejected=0 meanResidual=+0.2446 maxAbs=0.4142 maxAbsRadiusDelta=0.0090 m
 - 状态集合写入 `Band.StatesMs`、JSON 和 CSV；
 - 段内周期按每段 `dt/(k+θ)` 中位数细化，限幅 0.2%；
 - 合成测试覆盖：单初始状态发现第二状态、稳定单状态不虚构、切换 turns=80。
+
+## 12. 默认流程与 cubic 契约
+
+- 默认流程：`pipeline --profile best`，2×60 多间距 + 6 段状态感知 band + 统计，约 55–75 分钟；详见 `docs/WORKFLOW.md`；
+- `fast`：1×60 + 4 band；`research`：120 + 8 band（边际收益低）；
+- cubic 报告：`fit --cubic-report` 输出点估计、bootstrap/profile 区间、`clampHit`、`conditionNumber`、`identified`、`precisionClass="~1e-3"`；本数据集实测 `identified=false`；
+- 预设默认 `--cubic-mode zero`；`fit` 写入诊断点估计并标 `diagnosticOnly`，`bound` 仅在识别时写系数；
+- 明确：纯计时 cubic 不对标 DIS 的 1e-5。

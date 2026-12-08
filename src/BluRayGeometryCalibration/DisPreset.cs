@@ -8,30 +8,55 @@ namespace BluRayGeometryCalibration;
 /// this only reproduces the documented JSON shape (bluRayPresets entries) so the result can be
 /// merged into %LOCALAPPDATA%\DiscImageStudio\disc-presets.json.
 /// </summary>
+public enum CubicMode { Zero, Fit, Bound }
+
 public static class DisPreset
 {
     private static readonly JsonSerializerOptions Options = new() { WriteIndented = true };
 
-    public static JsonObject CreatePreset(CalibrationResult result, DiscProfile profile, string? id = null)
+    public static JsonObject CreatePreset(CalibrationResult result, DiscProfile profile, string? id = null,
+        CubicMode cubicMode = CubicMode.Zero, CubicReport.Result? cubicReport = null)
     {
         string presetId = id ?? "read-timing-" + DateTime.UtcNow.ToString("yyyyMMddHHmmss");
+        double linear = 0, quadratic = 0, cubic = 0;
+        if (cubicMode == CubicMode.Fit && result.Cubic is { } fit)
+        {
+            linear = fit.Linear;
+            quadratic = fit.Quadratic;
+            cubic = fit.Cubic;
+        }
+        else if (cubicMode == CubicMode.Bound && cubicReport is { Identified: true } report
+            && IsBounded(report.BootstrapC1) && IsBounded(report.BootstrapC2) && IsBounded(report.BootstrapC3))
+        {
+            linear = double.IsFinite(report.BootstrapC1.Median) ? report.BootstrapC1.Median : 0;
+            quadratic = double.IsFinite(report.BootstrapC2.Median) ? report.BootstrapC2.Median : 0;
+            cubic = double.IsFinite(report.BootstrapC3.Median) ? report.BootstrapC3.Median : 0;
+        }
+        string note = cubicMode switch
+        {
+            CubicMode.Fit => " cubic=diagnosticOnly(~1e-3); timing-only preset, not DIS-photo-equivalent.",
+            CubicMode.Bound => " cubic=bounded; zero unless all coefficients identified. Timing-only preset, not DIS-photo-equivalent.",
+            _ => " cubic=0. Timing-only preset, not DIS-photo-equivalent.",
+        };
         return new JsonObject
         {
             ["id"] = presetId,
             ["displayName"] = "BD read-timing",
-            ["description"] = string.Create(System.Globalization.CultureInfo.InvariantCulture,
-                $"Read-timing calibration: inner {result.InnerRadiusMm:F4} mm, outer {result.OuterRadiusMm:F4} mm, rms {result.RmsResidualMm:F4} mm."),
+            ["description"] = FormattableString.Invariant(
+                $"Read-timing calibration: inner {result.InnerRadiusMm:F4} mm, outer {result.OuterRadiusMm:F4} mm, rms {result.RmsResidualMm:F4} mm.{note}"),
             ["totalSectors"] = profile.TotalSectors,
             ["usableSectors"] = profile.TotalSectors,
             ["innerRadiusMm"] = result.InnerRadiusMm,
             ["outerRadiusMm"] = result.OuterRadiusMm,
             ["invertMapping"] = false,
-            // The constant-pitch fit is the validated model; cubic coefficients are 0.
-            ["pitchLinear"] = 0.0,
-            ["pitchQuadratic"] = 0.0,
-            ["pitchCubic"] = 0.0,
+            ["pitchLinear"] = linear,
+            ["pitchQuadratic"] = quadratic,
+            ["pitchCubic"] = cubic,
         };
     }
+
+    private static bool IsBounded(CubicReport.Interval interval)
+        => double.IsFinite(interval.Low) && double.IsFinite(interval.High) && interval.High - interval.Low < 1e-3;
 
     public static JsonObject CreateDocument(JsonObject preset) => new()
     {
