@@ -148,6 +148,10 @@ endpoint errors are positive (sign test p = 4.9e-4), and inner/outer errors are 
 (r = -0.85): this is a pitch/scale trade-off, not a scalar common-mode bias. The BD-R 64099 row is
 a single supplementary test, not a matched point-count series.
 
+A full fixed-N matrix (60 and 120 points, three sessions each, fresh disc) is in
+`analysis/matrix3.md`. N=120 - N=60 is -2.3 +- 12.7 um (inner) and +2.4 +- 7.6 um (outer),
+95 % interval, while the session SD is 2.9-10.8 um: the N effect is not resolvable, and the
+mean offset (+18 to +26 um on this disc) is disc/reference/session, not point count.
 A machine-readable plateau table is in `analysis/plateau.md` / `analysis/plateau.json`.
 Accepted-point counts are 59/59/58/118/128/177, i.e. 354/354/696/708/1024/1062 measurements,
 not the nominal 360/720/1080. The point-count bootstrap is in `analysis/point-count.json`; it
