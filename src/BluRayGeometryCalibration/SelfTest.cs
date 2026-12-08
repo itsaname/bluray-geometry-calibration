@@ -163,6 +163,22 @@ public static class SelfTest
         Check("profile c1 finite", double.IsFinite(pl.BestC1));
         Check("profile c1 interval", pl.Low <= pl.High || (double.IsNaN(pl.Low) && double.IsNaN(pl.High)));
 
+
+        // Switching unwrap: two states, one clean switch, bridged intervals must give the
+        // geometric angle for every interval.
+        var switchDt = new List<double>();
+        var switchTheta = new List<double>();
+        for (int i = 0; i < 100; i++)
+        {
+            double period = i < 50 ? 10e6 : 20e6;
+            switchTheta.Add(0.4);
+            switchDt.Add(2.4 * period);
+        }
+        var switched = SwitchingUnwrap.Unwrap(switchDt, switchTheta, new[] { 10e6, 20e6 });
+        Check("switching turns", Math.Abs(switched.Turns - 40.0) < 0.1);
+        Check("switching switch count", switched.Switches == 1);
+        Check("switching repaired", switched.Repaired >= 2);
+
         Console.WriteLine($"selftest: {passed} passed, {failed} failed");
         return failed == 0 ? 0 : 1;
     }

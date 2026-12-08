@@ -17,7 +17,7 @@ public static class BandScan
         double PeriodStartMs, double PeriodEndMs, double PeriodFitRmsPercent,
         double MeanChunkMs, double MeasuredTurns, double ModelTurns,
         double ResidualTurns, double MeasuredRadiusMm, double ModelRadiusMm,
-        int Retried, double? EndPeriodMs, double? PeriodDriftPercent);
+        int Retried, double? EndPeriodMs, double? PeriodDriftPercent, int Switches, int Repaired);
 
     public sealed record Result(
         string Label, int SpeedKbps, uint TotalSectors,
@@ -32,6 +32,7 @@ public static class BandScan
         int speedKbps = 0, string label = "", int gapMs = 0,
         double innerMm = 24.0, double outerMm = 58.0,
         double periodScale = 1.0, Func<double, double>? radiusModel = null, double? fixedPeriodMs = null,
+        IReadOnlyList<double>? periodStatesMs = null, bool periodAuto = false,
         Action<string>? log = null, CancellationToken cancel = default)
     {
         ArgumentNullException.ThrowIfNull(drive);
@@ -41,6 +42,7 @@ public static class BandScan
         chunk = Math.Max(8, chunk);
         var results = new List<Band>();
         var rejected = new List<string>();
+        var observedPeriodsMs = new List<double>();
         double span = (endFraction - startFraction) * total;
         int stride = Math.Max(chunk, (int)(span / Math.Max(1, bands)) / chunk * chunk);
         double chunkBits = chunk * profile.SectorBits;
@@ -62,6 +64,7 @@ public static class BandScan
 
             Func<double, double> periodAt;
             double fitRmsPercent, tStart, tEnd;
+            IReadOnlyList<double>? activeStatesMs = periodStatesMs;
             if (fixedPeriodMs is { } fixedPeriod)
             {
                 // Controlled experiment: use a caller-supplied period and do NOT re-estimate it.
@@ -69,6 +72,13 @@ public static class BandScan
                 periodAt = _ => fixedNs;
                 fitRmsPercent = 0;
                 tStart = tEnd = fixedNs;
+            }
+            else if (periodStatesMs is { Count: > 0 })
+            {
+                double firstState = periodStatesMs[0] * 1e6;
+                periodAt = _ => firstState;
+                fitRmsPercent = 0;
+                tStart = tEnd = firstState;
             }
             else
             {
@@ -80,7 +90,11 @@ public static class BandScan
                     probe = probe / 32 * 32;
                     double expectedTheta = profile.AlignSectors * profile.SectorBits * profile.BitMm / RadiusAt(probe);
                     var measured = MeasurePeriod(drive, profile, probe, 32, expectedTheta, cancel);
-                    if (measured is { } period) periodPoints.Add((probe, period.PeriodNs));
+                    if (measured is { } period)
+                    {
+                        periodPoints.Add((probe, period.PeriodNs));
+                        observedPeriodsMs.Add(period.PeriodNs / 1e6);
+                    }
                 }
                 if (periodPoints.Count < 2)
                 {
@@ -130,7 +144,7 @@ public static class BandScan
             // and the scan. A period change during the scan biases every interval, so a band is
             // only accepted when the end period matches the start fit.
             double? endPeriodMs = null, periodDriftPercent = null;
-            if (fixedPeriodMs is null)
+            if (fixedPeriodMs is null && periodStatesMs is null)
             {
                 uint endProbe = end > profile.AlignSectors * 2
                     ? Math.Max(start, (end - profile.AlignSectors * 2) / 32 * 32) : start;
@@ -149,9 +163,20 @@ public static class BandScan
                     continue;
                 }
                 endPeriodMs = endFit.PeriodNs / 1e6;
+                observedPeriodsMs.Add(endPeriodMs.Value);
                 double startPeriodMs = periodAt(endProbe) / 1e6;
                 periodDriftPercent = startPeriodMs > 0 ? (endPeriodMs.Value - startPeriodMs) / startPeriodMs * 100 : 0;
-                if (Math.Abs(periodDriftPercent.Value) > 0.05)
+                if (periodAuto)
+                {
+                    var states = ClusterPeriods(observedPeriodsMs);
+                    if (states.Count > 1)
+                    {
+                        activeStatesMs = states;
+                        log?.Invoke(string.Create(CultureInfo.InvariantCulture,
+                            $"band {b}: period states {string.Join(",", states.Select(v => v.ToString("F4", CultureInfo.InvariantCulture)))} ms"));
+                    }
+                }
+                if ((activeStatesMs is null || activeStatesMs.Count <= 1) && Math.Abs(periodDriftPercent.Value) > 0.05)
                 {
                     string driftReason = string.Create(CultureInfo.InvariantCulture,
                         $"band {b}: period drift {periodDriftPercent:+0.000;-0.000}% (start {startPeriodMs:F4}, end {endPeriodMs:F4} ms)");
@@ -179,10 +204,27 @@ public static class BandScan
             if (rawTurns.Count == 0) { rejected.Add($"band {b}: no intervals"); continue; }
             // Integer unwrapping with physical bounds; with penalty 0 this is per-interval
             // rounding, and an outlier is counted rather than fitted away.
-            var unwrapped = ViterbiUnwrap.Unwrap(rawTurns, expectedTurns);
-            double measuredTurns = unwrapped.Turns;
-            int intervals = unwrapped.Intervals;
-            int unwrapOutliers = unwrapped.Outliers;
+            double measuredTurns;
+            int intervals, unwrapOutliers, switchCount = 0, repairedCount = 0;
+            if (activeStatesMs is { Count: > 0 })
+            {
+                var dts = new List<double>(samples.Count - 1);
+                for (int i = 1; i < samples.Count; i++) dts.Add(samples[i].Time - samples[i - 1].Time);
+                var statesNs = activeStatesMs.Select(v => v * 1e6).ToArray();
+                var switched = SwitchingUnwrap.Unwrap(dts, expectedTurns, statesNs);
+                measuredTurns = switched.Turns;
+                intervals = dts.Count;
+                unwrapOutliers = switched.Outliers;
+                switchCount = switched.Switches;
+                repairedCount = switched.Repaired;
+            }
+            else
+            {
+                var unwrapped = ViterbiUnwrap.Unwrap(rawTurns, expectedTurns);
+                measuredTurns = unwrapped.Turns;
+                intervals = unwrapped.Intervals;
+                unwrapOutliers = unwrapped.Outliers;
+            }
             if (measuredTurns <= 1e-9) { rejected.Add($"band {b}: zero winding"); continue; }
             double measuredRadius = totalArc / (2 * Math.PI * measuredTurns);
             double modelTurns = 0, modelRadiusSum = 0;
@@ -203,11 +245,17 @@ public static class BandScan
             double modelRadius = modelCount > 0 ? modelRadiusSum / modelCount : 0;
             double residual = measuredTurns - modelTurns;
             // Reject physically impossible or period-biased bands instead of publishing them.
+            bool switching = activeStatesMs is { Count: > 1 };
+            double residualLimit = switching
+                ? Math.Max(1.0, 0.0015 * Math.Abs(modelTurns))
+                : Math.Max(2.0, 0.005 * Math.Abs(modelTurns));
             bool valid = fitRmsPercent <= 0.5
                 && measuredRadius is > 20 and < 62
                 && Math.Abs(measuredRadius - modelRadius) < 3.0
-                && Math.Abs(residual) <= Math.Max(2.0, 0.005 * Math.Abs(modelTurns))
-                && unwrapOutliers <= Math.Max(4, 0.01 * intervals);
+                && Math.Abs(residual) <= residualLimit
+                && unwrapOutliers <= Math.Max(4, 0.01 * intervals)
+                && (!switching || (switchCount <= Math.Max(2, 0.002 * intervals)
+                    && repairedCount <= Math.Max(2, 0.005 * intervals)));
             if (!valid)
             {
                 string reason = string.Create(CultureInfo.InvariantCulture,
@@ -220,12 +268,12 @@ public static class BandScan
             results.Add(new Band(start, end, samples.Count, failures,
                 tStart / 1e6, tEnd / 1e6, fitRmsPercent, meanTau / 1e6,
                 measuredTurns, modelTurns, residual, measuredRadius, modelRadius, retried,
-                endPeriodMs, periodDriftPercent));
+                endPeriodMs, periodDriftPercent, switchCount, repairedCount));
             log?.Invoke(string.Create(CultureInfo.InvariantCulture,
                 $"band {b}: winding={measuredTurns:F4} model={modelTurns:F4} residual={residual:F4} turns " +
                 $"r={measuredRadius:F4}/{modelRadius:F4} mm period={tStart / 1e6:F3}-{tEnd / 1e6:F3} ms " +
                 $"fit={fitRmsPercent:F2}% failures={failures} retried={retried} unwrap={unwrapOutliers} " +
-                $"drift={(periodDriftPercent is { } d ? d.ToString("+0.000;-0.000", CultureInfo.InvariantCulture) : "n/a")}%"));
+                $"drift={(periodDriftPercent is { } d ? d.ToString("+0.000;-0.000", CultureInfo.InvariantCulture) : "n/a")}% switches={switchCount} bridged={repairedCount}"));
         }
         if (results.Count == 0)
             throw new InvalidOperationException("No usable band" +
@@ -272,6 +320,23 @@ public static class BandScan
             return predicted > 1e6 ? predicted : meanY;
         }
         return (At, rmsPercent);
+    }
+
+    private static List<double> ClusterPeriods(List<double> values)
+    {
+        var sorted = values.Where(double.IsFinite).OrderBy(v => v).ToList();
+        if (sorted.Count < 4) return sorted.Count == 0 ? new List<double>() : new List<double> { sorted[sorted.Count / 2] };
+        if (sorted[^1] / sorted[0] < 1.05) return new List<double> { sorted[sorted.Count / 2] };
+        int split = 0;
+        double bestGap = -1;
+        for (int i = 1; i < sorted.Count; i++)
+        {
+            double gap = sorted[i] - sorted[i - 1];
+            if (gap > bestGap) { bestGap = gap; split = i; }
+        }
+        if (split < 1 || sorted.Count - split < 1 || bestGap < 0.2) return new List<double> { sorted[sorted.Count / 2] };
+        static double Median(List<double> v) => v[v.Count / 2];
+        return new List<double> { Median(sorted.GetRange(0, split)), Median(sorted.GetRange(split, sorted.Count - split)) };
     }
 
     private static PhaseMath.PeriodFit? MeasurePeriod(ITimedReadDrive drive, DiscProfile profile,

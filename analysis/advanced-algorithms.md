@@ -78,7 +78,7 @@ cubic 区间覆盖整个允许范围，直接说明“有字段、没信息”�
 | Fisher 设计/信息界 | 完成 | `timing-information.md`；解析 SE(inner/outer)=3.75/4.12 µm，实测 3.45/3.12 µm，差 8–24% |
 | 多间距 | 完成 | `--multi-spacing` 冒烟；现实增益 1.0–1.25×（仅外圈有两个可用间隔） |
 | 联合估计 | 完成 | 三会话 scale ±0.04%、offset ±19 µm，几何与均值一致 |
-| 整数展开 | 完成（合成）/部分（硬件） | 自检 40.0 圈；最新硬件 3 个有效 band 残差 0.29/0.44/0.56 圈，1 段因扫描中转速状态切换被拒绝 |
+| 整数展开/状态跟踪 | 完成（显式状态） | 自检 40.0 圈；`--period-states 11.904,9.011` 四 band 残差 0.28–0.40 圈，切换 0/1/0/0、桥接 0/2/0/0，max |Δr|=0.0123 mm |
 | 单调剖面 | 完成 | 120 点全 pitch≥0，RMS 0.0167 mm |
 | Bootstrap / Profile | 完成 | c1 区间均为 [-1e-3,+1e-3] |
 | 层次/多盘 | 部分 | `joint` 会话级；跨盘未合并 cubic |
@@ -88,7 +88,7 @@ cubic 区间覆盖整个允许范围，直接说明“有字段、没信息”�
 
 代码层面已实现计划中的全部可执行项；唯一未完成的是硬件长 band 的统计验收（合成测试通过），以及跨盘 cubic 共享（不建议）。
 
-## 10. 硬件 band 结果（新盘，2026-12-08，前后周期门）
+## 10. 硬件 band 结果（切换模型前，仅前后周期门）
 
 ```
 rejected band 0: period drift -24.302% (start 11.9043, end 9.0113 ms)
@@ -103,3 +103,22 @@ maxAbsRadiusDelta=0.0194 mm
 - 三个有效 band 残差 0.29–0.56 圈；单次最大半径偏差 0.0194 mm；
 - 稳定 band 的 run-to-run scatter 约 0.01–0.02 mm，之间还有约 0.04 mm 的整段差异，因此 **0.03–0.05 mm 是诚实的重复性**，0.0194 mm 只是单次筛选后的值；
 - 半径仍以标称 24/58 模型为锚；结论：band 是 ~0.03–0.05 mm 一致性检查，未达 0.1 圈绝对精度。
+
+## 11. 切换状态周期模型（显式状态）
+
+- 代码：`SwitchingUnwrap.cs`；命令：`band --period-states 11.904,9.011`
+- DP 联合选择每个区间的周期状态与整数 `k`；状态切换罚 25；切换点前后各 1 个区间用几何角 `theta` 桥接，避免跨状态 READ 污染 winding。
+- 最终硬件结果（4 band，同一命令）：
+
+```
+band 0: residual=+0.3973, r=26.9503/26.9589, switches=0, bridged=0
+band 1: residual=+0.3897, r=31.6995/31.7108, switches=1, bridged=2
+band 2: residual=+0.3214, r=35.8262/35.8381, switches=0, bridged=0
+band 3: residual=+0.2764, r=39.5245/39.5368, switches=0, bridged=0
+meanResidual=+0.3462 maxAbs=0.3973 maxAbsRadiusDelta=0.0123 mm
+```
+
+- 与前后周期门相比：不再拒绝整段，而是修正跨状态 band；最大残差从 0.56 降到 0.40 圈；
+- 状态需显式给出（来自 `perioddiag` 或已知转速状态）；`--period-auto` 原型被禁用，因为仅靠探针聚类会漏掉带内切换；
+- 桥接比例受限：`repaired <= max(2,0.5% intervals)`，`switches <= max(2,0.2% intervals)`，且切换路径残差门为 `max(1,0.15% modelTurns)`；
+- 仍未达到 0.1 圈；剩余误差来自状态内周期精度和桥接区间的几何近似。

@@ -73,6 +73,7 @@ internal static class Program
               --exclude-lba a-b    Skip this absolute LBA range (repeatable)
               --period-scale <f>   Scale the measured period (sensitivity test)
               --fixed-period-ms <x> Use this period and skip re-estimation (controlled test)
+              --period-states <a,b> Period states in ms; enables switching-state unwrap
               --cubic-model <file> Use the cubic fit from a calibration JSON as radius model
               --label <text>       Session/media label used by analyze
               --json <file>        Full result as JSON
@@ -462,6 +463,8 @@ internal static class Program
         int bands = 20, length = 100_000, chunk = 32, speed = 0, gapMs = 0;
         double innerMm = 24.0, outerMm = 58.0, periodScale = 1.0;
         double? fixedPeriodMs = null;
+        List<double>? periodStates = null;
+        bool periodAuto = false;
         string? cubicModel = null;
         double start = 0.02, end = 0.92;
         for (int i = 0; i < args.Length; i++)
@@ -481,6 +484,9 @@ internal static class Program
                 case "--period-scale" when i + 1 < args.Length: periodScale = double.Parse(args[++i]); break;
                 case "--cubic-model" when i + 1 < args.Length: cubicModel = args[++i]; break;
                 case "--fixed-period-ms" when i + 1 < args.Length: fixedPeriodMs = double.Parse(args[++i]); break;
+                case "--period-states" when i + 1 < args.Length:
+                    periodStates = args[++i].Split(',').Select(v => double.Parse(v, CultureInfo.InvariantCulture)).ToList();
+                    break;
                 case "--label" when i + 1 < args.Length: label = args[++i]; break;
                 case "--json" when i + 1 < args.Length: json = args[++i]; break;
                 case "--csv" when i + 1 < args.Length: csv = args[++i]; break;
@@ -510,7 +516,7 @@ internal static class Program
             radiusModel = lba => spiral.RadiusAtArcLength(Math.Min(spiral.TrackLengthMm, lba * sectorArc));
             Console.WriteLine($"using cubic model: ri={ci:F4} ro={co:F4} c=({c1:E2},{c2:E2},{c3:E2})");
         }
-        var result = BandScan.Run(reader, profile, bands, length, chunk, start, end, speed, label, gapMs, innerMm, outerMm, periodScale, radiusModel, fixedPeriodMs,
+        var result = BandScan.Run(reader, profile, bands, length, chunk, start, end, speed, label, gapMs, innerMm, outerMm, periodScale, radiusModel, fixedPeriodMs, periodStates, periodAuto,
             line => Console.WriteLine("  " + line));
         Console.WriteLine($"bands={result.Bands.Count} rejected={result.RejectedBands} " +
                           $"meanResidual={result.MeanResidualTurns:F4} turns " +
@@ -529,9 +535,9 @@ internal static class Program
         if (csv is not null)
         {
             using var writer = new StreamWriter(csv);
-            writer.WriteLine("startLba,endLba,chunks,failures,periodStartMs,periodEndMs,periodFitRmsPercent,meanChunkMs,measuredTurns,modelTurns,residualTurns,measuredRadiusMm,modelRadiusMm,retried,endPeriodMs,periodDriftPercent");
+            writer.WriteLine("startLba,endLba,chunks,failures,periodStartMs,periodEndMs,periodFitRmsPercent,meanChunkMs,measuredTurns,modelTurns,residualTurns,measuredRadiusMm,modelRadiusMm,retried,endPeriodMs,periodDriftPercent,switches,repaired");
             foreach (var band in result.Bands)
-                writer.WriteLine($"{band.StartLba},{band.EndLba},{band.Chunks},{band.Failures},{band.PeriodStartMs:F4},{band.PeriodEndMs:F4},{band.PeriodFitRmsPercent:F3},{band.MeanChunkMs:F5},{band.MeasuredTurns:F6},{band.ModelTurns:F6},{band.ResidualTurns:F6},{band.MeasuredRadiusMm:F6},{band.ModelRadiusMm:F6},{band.Retried},{(band.EndPeriodMs is { } ep ? ep.ToString("F4", CultureInfo.InvariantCulture) : "")},{(band.PeriodDriftPercent is { } pd ? pd.ToString("F4", CultureInfo.InvariantCulture) : "")}");
+                writer.WriteLine($"{band.StartLba},{band.EndLba},{band.Chunks},{band.Failures},{band.PeriodStartMs:F4},{band.PeriodEndMs:F4},{band.PeriodFitRmsPercent:F3},{band.MeanChunkMs:F5},{band.MeasuredTurns:F6},{band.ModelTurns:F6},{band.ResidualTurns:F6},{band.MeasuredRadiusMm:F6},{band.ModelRadiusMm:F6},{band.Retried},{(band.EndPeriodMs is { } ep ? ep.ToString("F4", CultureInfo.InvariantCulture) : "")},{(band.PeriodDriftPercent is { } pd ? pd.ToString("F4", CultureInfo.InvariantCulture) : "")},{band.Switches},{band.Repaired}");
             Console.WriteLine("wrote " + csv);
         }
         return 0;

@@ -85,7 +85,7 @@ sectors converts completion-time differences into an angle, and hence into a rad
 
 - `calibrate --multi-spacing` combines 32/64/96-sector spacings by Fisher weight (1.0-1.25x information).
 - `joint a.json b.json ...` fits one spiral across sessions with per-session scale/offset.
-- `band` uses per-interval integer unwrapping with validity gates; bands whose period or radius is inconsistent are rejected.
+- `band` uses per-interval integer unwrapping with validity gates; `--period-states 11.904,9.011` enables switching-state tracking across speed changes.
 - `fit --profile-monotone` gives a shape-constrained pitch profile; `fit --bootstrap 200` and `fit --profile-likelihood` give honest CIs.
 - Information bound and validation: `analysis/timing-information.md`, `analysis/advanced-algorithms.md`.
 

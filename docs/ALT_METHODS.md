@@ -48,6 +48,10 @@ r_band  = chunkBits·bit·T / (2π·meanChunkTime)
 ```bat
 bluray-geometry-calibration band --drive E: --bands 20 --length 100000 ^
   --label session-A --json band-a.json --csv band-a.csv
+
+:: 跨转速状态（状态值来自 perioddiag）
+bluray-geometry-calibration band --drive E: --bands 4 --length 100000 ^
+  --period-states 11.904,9.011 --json band-switch.json
 ```
 
 输出每段：起止 LBA、chunk 数、首尾周期、chunk 平均时间、实测/模型圈数、残差（圈）、实测/模型半径、周期漂移。
@@ -55,8 +59,8 @@ bluray-geometry-calibration band --drive E: --bands 20 --length 100000 ^
 ### 预期
 
 - 每段约 0.3 GB，2× 下约 1 分钟；20 段约 7–10 分钟；
-- winding 残差目标 <0.1 圈；
-- band 平均半径精度约 10 µm 量级（取决于 chunk 计时抖动）。
+- winding 残差目标：单周期模式 <1 圈；显式状态切换模式实测 0.28–0.40 圈；<0.1 圈尚未达到；
+- band 半径重复性约 0.03–0.05 mm；单次偏差可达 0.012–0.019 mm（筛选后）。
 
 ## 2. 双速 / 双会话差分（已实现：`--speed` + `compare`）
 
