@@ -1,0 +1,65 @@
+# 只用烧录器 + 光盘：已实现的最优算法
+
+本页对应 `analysis/timing-information.md` 的路线，全部离线/仅 SPTI 读时序，不依赖照片、DIS 会话或额外硬件。
+
+## 1. 多间距 Fisher 设计
+
+- 代码：`FisherDesign.cs`，`calibrate --multi-spacing`
+- 规则：`theta/sigma_theta ∝ D`，在 175° 门内取最长间隔；组合 `32+64` 相对单 64 的信息增益 `(32²+64²)/64² = 1.25`。
+- 冒烟：12 点 ×3 角度，`multi-spacing` 正常完成（RMS 0.0465 mm，点少仅供功能验证）。
+
+## 2. 多会话联合估计
+
+- 代码：`JointFit.cs`，`joint a.json b.json ... --json out.json`
+- 模型：公共 `r²=a+b·lba`，每会话 `r_obs = scale·r_model + offset`；交替最小二乘，scale 对数均值归零、offset 加权均值为零。
+- 实测（新盘 60 点 a/b/c）：
+
+```
+joint: inner=24.0063 outer=58.0117 pitch=0.3201 rms=0.0154 mm
+  a: scale=1.000422 offset=-18.6 um
+  b: scale=0.999869 offset=+4.8 um
+  c: scale=0.999709 offset=+15.7 um
+```
+
+三个会话的 scale 差约 0.04%、offset 差约 34 µm；联合几何与单会话均值一致。
+
+## 3. Viterbi 整数展开
+
+- 代码：`ViterbiUnwrap.cs`；`band` 默认使用。
+- 作用：单个区间 ±1 圈错误不再污染后续 winding；DP 代价为残差平方 + 整数跳变罚。
+- 自检：100 区间中一个半圈错误，Viterbi 恢复到 39.6 圈；贪心会偏移。
+- 说明：短 band 冒烟因样本不足返回 “No usable band”，未做硬件统计验证；合成测试通过。
+
+## 4. 形状约束 pitch 剖面
+
+- 代码：`PitchProfile.RunMonotone`，`fit --profile-monotone --profile out.csv`
+- 模型：`r²(x)=a+Σ s_m·ramp_m(x)`，`s_m≥0`，投影梯度 + 粗糙度罚；active-set 协方差给 pitch 带。
+- 实测：120 点数据剖面全部 `pitch≥0`，RMS 0.0167 mm，与无约束 0.0166 mm 接近。
+
+## 5. Bootstrap CI
+
+- 代码：`BootstrapCI.cs`，`fit --bootstrap 200 [--bootstrap-json out.json]`
+- 实测（120 点，100 次）：
+
+```
+inner 24.0075 [23.9958, 24.0181]
+outer 58.0087 [58.0036, 58.0146]
+pitch 0.3201 [0.3200, 0.3202]
+c1 -5.75e-4 [-1.0e-3, 1.0e-3]
+```
+
+cubic 区间覆盖整个允许范围，直接说明“有字段、没信息”。
+
+## 6. 层次/多盘
+
+- `analyze` 的 shrinkage 已给出组间/组内分解；`joint` 提供会话级 scale/offset。
+- 不建议把不同盘强行共享 cubic：盘间差异是信号，不是噪声。
+
+## 7. 结论
+
+- 多间距：信息增益 1.0–1.25×，已实现；
+- 联合估计：分离会话 scale/offset，已实现并验证；
+- Viterbi：整数展开更稳，已实现；
+- 单调剖面：方差略降、保证物理一致，已实现；
+- Bootstrap：诚实 CI，已实现；
+- cubic 1e-5：仍不可达，bootstrap 区间覆盖 ±1e-3 即为证据。

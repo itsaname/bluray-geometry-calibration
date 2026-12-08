@@ -59,6 +59,7 @@ public static class SlopeCalibration
     public static CalibrationResult Run(ITimedReadDrive drive, DiscProfile profile,
         int points = 60, int angles = 6, int reps = 16, double maxFraction = 0.92,
         int delayMs = 0, IReadOnlyList<(uint Start, uint End)>? exclude = null,
+        bool multiSpacing = false,
         Action<string>? log = null, CancellationToken cancel = default)
     {
         ArgumentNullException.ThrowIfNull(drive);
@@ -80,35 +81,42 @@ public static class SlopeCalibration
             // One cluster gives ~170 deg at the inner radius but only ~100 deg mid-disc;
             // two clusters exceed the 175 deg gate below 47 mm and give 141-175 deg above it.
             uint delta = rNominal < 47.0 ? profile.AlignSectors : profile.AlignSectors * 2;
+            var spacings = multiSpacing
+                ? FisherDesign.Choose(rNominal, profile, count: 3)
+                : new[] { delta };
+            uint maxSpacing = spacings.Max();
             uint lba = Align((uint)(total * frac), profile.AlignSectors);
-            if (lba + delta >= total) continue;
+            if (lba + maxSpacing >= total) continue;
             bool Blocked(uint x) => exclude is not null && exclude.Any(r => x >= r.Start && x <= r.End);
-            if (Blocked(lba) || Blocked(lba + delta))
+            if (Blocked(lba))
             {
                 log?.Invoke($"skip LBA {lba}: excluded range");
                 continue;
             }
             double sectorsPerTurn = 2 * Math.PI * rNominal / (profile.SectorBits * bit);
-            double expectedThetaRad = delta * profile.SectorBits * bit / rNominal;
-            var radii = new List<(double Radius, double Weight)>(angles);
+            var radii = new List<(double Radius, double Weight)>(angles * spacings.Count);
             double firstPeriod = 0;
             for (int k = 0; k < angles; k++)
             {
                 uint probe = lba + (uint)Math.Round(k * sectorsPerTurn / angles);
-                if (probe + delta >= total) break;
-                if (Blocked(probe) || Blocked(probe + delta)) continue;
-                log?.Invoke($"measure LBA {probe} -> {probe + delta}");
-                var measured = Measure(drive, probe, probe + delta, reps, expectedThetaRad, cancel);
-                if (measured is null) continue;
-                var (phase, sigma, coherence, periodMs) = measured.Value;
-                if (phase < 8 || phase > 175) continue;
-                if (firstPeriod == 0) firstPeriod = periodMs;
-                else if (Math.Abs(periodMs - firstPeriod) / firstPeriod > 0.10) continue;
-                double dn = profile.CompletionBit(probe + delta) - profile.CompletionBit(probe);
-                double radius = dn / (phase * Math.PI / 180) * bit;
-                double sigmaRad = Math.Max(sigma, 0.5) * Math.PI / 180;
-                double thetaRad = phase * Math.PI / 180;
-                radii.Add((radius, thetaRad * thetaRad / (radius * radius * sigmaRad * sigmaRad)));
+                foreach (uint spacing in spacings)
+                {
+                    if (probe + spacing >= total) continue;
+                    if (Blocked(probe) || Blocked(probe + spacing)) continue;
+                    double expectedThetaRad = spacing * profile.SectorBits * bit / rNominal;
+                    log?.Invoke($"measure LBA {probe} -> {probe + spacing}");
+                    var measured = Measure(drive, probe, probe + spacing, reps, expectedThetaRad, cancel);
+                    if (measured is null) continue;
+                    var (phase, sigma, coherence, periodMs) = measured.Value;
+                    if (phase < 8 || phase > 175) continue;
+                    if (firstPeriod == 0) firstPeriod = periodMs;
+                    else if (Math.Abs(periodMs - firstPeriod) / firstPeriod > 0.10) continue;
+                    double dn = profile.CompletionBit(probe + spacing) - profile.CompletionBit(probe);
+                    double radius = dn / (phase * Math.PI / 180) * bit;
+                    double sigmaRad = Math.Max(sigma, 0.5) * Math.PI / 180;
+                    double thetaRad = phase * Math.PI / 180;
+                    radii.Add((radius, thetaRad * thetaRad / (radius * radius * sigmaRad * sigmaRad)));
+                }
             }
             if (radii.Count < 3)
             {

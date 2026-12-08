@@ -115,34 +115,30 @@ public static class BandScan
                 continue;
             }
 
-            double measuredTurns = 0, radiusSum = 0;
-            int intervals = 0, unwrapOutliers = 0;
+            var rawTurns = new List<double>(samples.Count);
+            var expectedTurns = new List<double>(samples.Count);
+            double totalArc = 0;
             for (int i = 1; i < samples.Count; i++)
             {
                 double midLba = 0.5 * (samples[i].Lba + samples[i - 1].Lba + chunk);
                 double localPeriod = periodAt(midLba) * periodScale;
-                double raw = (samples[i].Time - samples[i - 1].Time) / localPeriod;
+                rawTurns.Add((samples[i].Time - samples[i - 1].Time) / localPeriod);
                 int gap = (int)((samples[i].Lba - samples[i - 1].Lba) / (uint)chunk) - 1;
                 gap = Math.Max(0, gap);
-                double midFrac = (samples[i].Lba - chunk / 2.0) / total;
                 double nominalRadius = RadiusAt(midLba);
-                double expected = (gap + 1) * chunkBits * bit / (2 * Math.PI * nominalRadius);
-                double dtheta = raw - Math.Round(raw - expected);
-                while (dtheta <= 0) dtheta += 1;
-                // A single mis-unwrapped interval would add ~1 turn; fall back to the nominal
-                // angle when the residual angle is implausibly far from the expected one.
-                if (Math.Abs(dtheta - expected) > 0.25)
-                {
-                    dtheta = expected;
-                    unwrapOutliers++;
-                }
-                measuredTurns += dtheta;
-                radiusSum += (gap + 1) * chunkBits * bit / (2 * Math.PI * dtheta);
-                intervals++;
+                double arc = (gap + 1) * chunkBits * bit;
+                expectedTurns.Add(arc / (2 * Math.PI * nominalRadius));
+                totalArc += arc;
             }
-            if (intervals == 0) continue;
-
-            double measuredRadius = radiusSum / intervals;
+            if (rawTurns.Count == 0) continue;
+            // Global integer unwrapping: a single noisy interval is absorbed instead of
+            // shifting every later interval by one turn.
+            var unwrapped = ViterbiUnwrap.Unwrap(rawTurns, expectedTurns);
+            double measuredTurns = unwrapped.Turns;
+            int intervals = unwrapped.Intervals;
+            int unwrapOutliers = unwrapped.Outliers;
+            if (measuredTurns <= 1e-9) continue;
+            double measuredRadius = totalArc / (2 * Math.PI * measuredTurns);
             double modelTurns = 0, modelRadiusSum = 0;
             int modelCount = 0;
             for (int i = 1; i < samples.Count; i++)

@@ -81,6 +81,14 @@ constant over the fraction of a turn a pair spans), and the instant a
 sector finishes reading marks the instant it passed under the head. Alternating reads of two
 sectors converts completion-time differences into an angle, and hence into a radius.
 
+## Advanced algorithms (drive + disc only)
+
+- `calibrate --multi-spacing` combines 32/64/96-sector spacings by Fisher weight (1.0-1.25x information).
+- `joint a.json b.json ...` fits one spiral across sessions with per-session scale/offset.
+- `band` uses global Viterbi integer unwrapping; single-interval +-1-turn errors no longer shift the winding.
+- `fit --profile-monotone` gives a shape-constrained pitch profile; `fit --bootstrap 200` gives honest CIs.
+- Information bound and validation: `analysis/timing-information.md`, `analysis/advanced-algorithms.md`.
+
 ## Method
 
 The full derivation (numbered equations, error budget, assumptions) is in

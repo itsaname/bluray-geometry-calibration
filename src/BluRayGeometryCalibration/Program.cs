@@ -20,6 +20,7 @@ internal static class Program
                 "band" => Band(args[1..]),
                 "info" => Info(args[1..]),
                 "analyze" => AnalyzeCommand(args[1..]),
+                "joint" => JointCommand(args[1..]),
                 "compare" => Compare(args[1..]),
                 "fit" => Fit(args[1..]),
                 "selftest" => SelfTest.Run(),
@@ -50,6 +51,7 @@ internal static class Program
               bluray-geometry-calibration band --drive E: [options]
               bluray-geometry-calibration info --drive E: [--json out.json]
               bluray-geometry-calibration analyze file.json... [--json out.json]
+              bluray-geometry-calibration joint a.json b.json [--json out.json]
               bluray-geometry-calibration compare a.json b.json
               bluray-geometry-calibration fit --csv points.csv [--sectors N] [--cubic] [--json out.json]
               bluray-geometry-calibration selftest
@@ -64,6 +66,7 @@ internal static class Program
               --progress <file>    Append per-point progress (diagnoses hangs)
               --scsi-timeout <s>   SCSI command timeout (default 30, use 5 for fragile drives)
               --no-fua             Do not set FUA (diagnostic for failing reads)
+              --multi-spacing      Measure 32/64/96-sector spacings and combine by Fisher weight
               --delay-ms <ms>      Delay between points (default 0)
               --exclude-lba a-b    Skip this absolute LBA range (repeatable)
               --period-scale <f>   Scale the measured period (sensitivity test)
@@ -81,6 +84,9 @@ internal static class Program
               --max-frac <f>       Fraction of the disc to measure (default 0.92)
               --cubic              Also fit cubic pitch coefficients (experimental)
               --profile <file>     Write a penalised pitch profile (fit command)
+              --profile-monotone  Constrain the pitch profile to a monotone radius
+              --bootstrap <n>      Bootstrap CI for endpoints and cubic (fit command)
+              --bootstrap-json <f> Write bootstrap CI as JSON
               --json <file>        Write full result as JSON
               --csv <file>         Write measured (LBA, radius, weight) points
               --dis-preset <file>  Write a DIS schema-v4 preset document
@@ -97,7 +103,7 @@ internal static class Program
         int speed = 0;
         string? progressFile = null;
         int scsiTimeout = 30, delayMs = 0;
-        bool noFua = false;
+        bool noFua = false, multiSpacing = false;
         var exclude = new List<(uint Start, uint End)>();
         int points = 60, angles = 6, reps = 16;
         double maxFraction = 0.92;
@@ -119,6 +125,7 @@ internal static class Program
                 case "--progress" when i + 1 < args.Length: progressFile = args[++i]; break;
                 case "--scsi-timeout" when i + 1 < args.Length: scsiTimeout = int.Parse(args[++i]); break;
                 case "--no-fua": noFua = true; break;
+                case "--multi-spacing": multiSpacing = true; break;
                 case "--delay-ms" when i + 1 < args.Length: delayMs = int.Parse(args[++i]); break;
                 case "--exclude-lba" when i + 1 < args.Length:
                 {
@@ -155,7 +162,7 @@ internal static class Program
                 progress.WriteLine(line);
             };
         }
-        var result = SlopeCalibration.Run(reader, profile, points, angles, reps, maxFraction, delayMs, exclude, log);
+        var result = SlopeCalibration.Run(reader, profile, points, angles, reps, maxFraction, delayMs, exclude, multiSpacing, log);
         if (cubic) result = SlopeCalibration.FitPoints(result.Points, profile, cubic: true);
         Print(result);
         if (json is not null) WriteJson(result, profile, json);
@@ -167,6 +174,9 @@ internal static class Program
     private static int Fit(string[] args)
     {
         string? csv = null, json = null, disPreset = null, disMerge = null, profilePath = null;
+        bool profileMonotone = false;
+        int bootstrap = 0;
+        string? bootstrapJson = null;
         uint sectors = 12_219_392;
         bool cubic = false;
         for (int i = 0; i < args.Length; i++)
@@ -178,6 +188,9 @@ internal static class Program
                 case "--dis-preset" when i + 1 < args.Length: disPreset = args[++i]; break;
                 case "--dis-merge" when i + 1 < args.Length: disMerge = args[++i]; break;
                 case "--profile" when i + 1 < args.Length: profilePath = args[++i]; break;
+                case "--profile-monotone": profileMonotone = true; break;
+                case "--bootstrap" when i + 1 < args.Length: bootstrap = int.Parse(args[++i]); break;
+                case "--bootstrap-json" when i + 1 < args.Length: bootstrapJson = args[++i]; break;
                 case "--sectors" when i + 1 < args.Length: sectors = uint.Parse(args[++i]); break;
                 case "--cubic": cubic = true; break;
                 default: throw new ArgumentException($"unknown option '{args[i]}'");
@@ -204,7 +217,7 @@ internal static class Program
         WriteDis(result, profile, disPreset, disMerge);
         if (profilePath is not null)
         {
-            var pitch = PitchProfile.Run(result.Points, profile);
+            var pitch = PitchProfile.Run(result.Points, profile, monotone: profileMonotone);
             var profileOptions = new JsonSerializerOptions
             {
                 WriteIndented = true,
@@ -214,7 +227,63 @@ internal static class Program
             Console.WriteLine($"pitch profile: lambda={pitch.Lambda} rms={pitch.RmsMm:F4} mm " +
                               $"linearRms={pitch.LinearRmsMm:F4} mm wrote {profilePath}");
         }
+        if (bootstrap > 0)
+        {
+            var ci = BootstrapCI.Run(result.Points, profile, bootstrap);
+            static string F(BootstrapCI.Interval v) => $"{v.Median:F4} [{v.Low:F4}, {v.High:F4}]";
+            Console.WriteLine($"bootstrap({ci.Reps}): inner {F(ci.Inner)}, outer {F(ci.Outer)}, pitch {F(ci.Pitch)}");
+            if (ci.C1 is { } c1)
+                Console.WriteLine($"bootstrap cubic: c1 {c1.Median:E3} [{c1.Low:E3}, {c1.High:E3}], " +
+                                  $"c2 {ci.C2!.Value.Median:E3}, c3 {ci.C3!.Value.Median:E3}, hits={ci.CubicHits}");
+            if (bootstrapJson is not null)
+            {
+                var options = new JsonSerializerOptions { WriteIndented = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+                File.WriteAllText(bootstrapJson, JsonSerializer.Serialize(ci, options));
+                Console.WriteLine("wrote " + bootstrapJson);
+            }
+        }
         return result.Suspect ? 5 : 0;
+    }
+
+
+    private static int JointCommand(string[] args)
+    {
+        var files = new List<string>();
+        string? json = null;
+        for (int i = 0; i < args.Length; i++)
+        {
+            if (args[i] == "--json" && i + 1 < args.Length) json = args[++i];
+            else if (args[i].StartsWith("--", StringComparison.Ordinal)) throw new ArgumentException($"unknown option '{args[i]}'");
+            else files.Add(args[i]);
+        }
+        if (files.Count < 2) throw new ArgumentException("joint needs at least two result JSON files");
+        var sessions = new List<JointFit.Session>();
+        uint total = 0;
+        foreach (string file in files)
+        {
+            using var document = JsonDocument.Parse(File.ReadAllText(file));
+            var root = document.RootElement;
+            if (total == 0) total = root.GetProperty("totalSectors").GetUInt32();
+            var points = new List<CalibrationPoint>();
+            foreach (var p in root.GetProperty("points").EnumerateArray())
+                points.Add(new CalibrationPoint(p.GetProperty("lba").GetUInt32(),
+                    p.GetProperty("radiusMm").GetDouble(), p.GetProperty("weight").GetDouble()));
+            sessions.Add(new JointFit.Session(Path.GetFileNameWithoutExtension(file), points));
+        }
+        var profile = DiscProfile.BluRay(total);
+        var result = JointFit.Run(sessions, profile);
+        Console.WriteLine($"joint: inner={result.InnerMm:F4} outer={result.OuterMm:F4} " +
+                          $"pitch={result.PitchUm:F4} rms={result.RmsMm:F4} mm");
+        foreach (var s in result.Sessions)
+            Console.WriteLine($"  {s.Name}: scale={s.Scale:F6} offset={s.OffsetUm:+0.000;-0.000} um " +
+                              $"rms={s.RmsMm:F4} mm n={s.Points}");
+        if (json is not null)
+        {
+            var options = new JsonSerializerOptions { WriteIndented = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+            File.WriteAllText(json, JsonSerializer.Serialize(result, options));
+            Console.WriteLine("wrote " + json);
+        }
+        return 0;
     }
 
     private static void WriteDis(CalibrationResult result, DiscProfile profile,

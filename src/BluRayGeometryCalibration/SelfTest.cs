@@ -104,6 +104,60 @@ public static class SelfTest
         var manyResult = SlopeCalibration.FitPoints(many, profile);
         Check("multiple outliers rejected", Math.Abs(manyResult.InnerRadiusMm - 24) < 0.02);
 
+
+        // Fisher design: the longest spacing below the wrap gate wins, and combining spacings
+        // adds information (sum of D^2) rather than replacing it.
+        var innerSpacings = FisherDesign.Choose(25.0, profile, 1);
+        Check("fisher inner 32", innerSpacings[0] == 32);
+        var outerSpacings = FisherDesign.Choose(50.0, profile, 3);
+        Check("fisher outer long", outerSpacings[0] >= 64);
+        Check("fisher combines", FisherDesign.Candidates(50.0, profile).Sum(p => p.RelativeInformation)
+            > Math.Pow(outerSpacings[0], 2));
+
+        // Viterbi integer unwrap: one +1-turn outlier must be absorbed, not propagated.
+        var raw = new double[100];
+        var expected = new double[100];
+        for (int i = 0; i < raw.Length; i++) { expected[i] = 0.4; raw[i] = 0.4; }
+        raw[50] = 1.0;
+        var unwrapped = ViterbiUnwrap.Unwrap(raw, expected);
+        Check("viterbi turns", Math.Abs(unwrapped.Turns - 39.6) < 0.05);
+
+        // Shape-constrained profile: negative local slopes are projected away.
+        var monotonePoints = new List<CalibrationPoint>();
+        for (int i = 0; i < 30; i++)
+        {
+            uint lba = (uint)(profile.TotalSectors * (0.03 + 0.9 * i / 29.0));
+            double radius = Math.Sqrt(a + b * lba) + (i % 5 == 0 ? -0.02 : 0.02);
+            monotonePoints.Add(new CalibrationPoint(lba, radius, 1));
+        }
+        var monotone = PitchProfile.Run(monotonePoints, profile, monotone: true);
+        Check("monotone pitch nonnegative", monotone.Profile.All(p => p.PitchUm >= 0));
+        Check("monotone profile finite", monotone.Profile.All(p => double.IsFinite(p.PitchUm)));
+
+        // Bootstrap CI must cover the fit and report a finite interval.
+        var ci = BootstrapCI.Run(robust, profile, reps: 60);
+        Check("bootstrap covers inner", ci.Inner.Low <= 24.0 && ci.Inner.High >= 24.0);
+        Check("bootstrap ordered", ci.Outer.Low <= ci.Outer.High);
+
+        // Joint fit: recover common geometry from sessions with opposite scale/offset.
+        var sessionA = new List<CalibrationPoint>();
+        var sessionB = new List<CalibrationPoint>();
+        for (int i = 0; i < 30; i++)
+        {
+            uint lba = (uint)(profile.TotalSectors * (0.03 + 0.9 * i / 29.0));
+            double radius = Math.Sqrt(a + b * lba);
+            sessionA.Add(new CalibrationPoint(lba, radius * 1.001 + 0.01, 1));
+            sessionB.Add(new CalibrationPoint(lba, radius * 0.999 - 0.01, 1));
+        }
+        var joint = JointFit.Run(new[]
+        {
+            new JointFit.Session("A", sessionA),
+            new JointFit.Session("B", sessionB),
+        }, profile);
+        Check("joint inner", Math.Abs(joint.InnerMm - 24.0) < 0.02);
+        Check("joint outer", Math.Abs(joint.OuterMm - 58.0) < 0.02);
+        Check("joint offsets", joint.Sessions[0].OffsetUm > 0 && joint.Sessions[1].OffsetUm < 0);
+
         Console.WriteLine($"selftest: {passed} passed, {failed} failed");
         return failed == 0 ? 0 : 1;
     }
