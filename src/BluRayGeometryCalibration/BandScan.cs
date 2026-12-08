@@ -17,7 +17,8 @@ public static class BandScan
         double PeriodStartMs, double PeriodEndMs, double PeriodFitRmsPercent,
         double MeanChunkMs, double MeasuredTurns, double ModelTurns,
         double ResidualTurns, double MeasuredRadiusMm, double ModelRadiusMm,
-        int Retried, double? EndPeriodMs, double? PeriodDriftPercent, int Switches, int Repaired);
+        int Retried, double? EndPeriodMs, double? PeriodDriftPercent, int Switches, int Repaired,
+        double[] StatesMs);
 
     public sealed record Result(
         string Label, int SpeedKbps, uint TotalSectors,
@@ -36,6 +37,8 @@ public static class BandScan
         Action<string>? log = null, CancellationToken cancel = default)
     {
         ArgumentNullException.ThrowIfNull(drive);
+        if (periodAuto && periodStatesMs is { Count: > 0 })
+            throw new ArgumentException("--period-states and --period-auto cannot be combined.");
         uint total = Math.Min(drive.Capacity, profile.TotalSectors);
         profile = profile with { TotalSectors = total };
         double bit = profile.BitMm;
@@ -204,6 +207,24 @@ public static class BandScan
             if (rawTurns.Count == 0) { rejected.Add($"band {b}: no intervals"); continue; }
             // Integer unwrapping with physical bounds; with penalty 0 this is per-interval
             // rounding, and an outlier is counted rather than fitted away.
+            if (periodAuto)
+            {
+                var discoveryDt = new List<double>(samples.Count - 1);
+                for (int i = 1; i < samples.Count; i++) discoveryDt.Add(samples[i].Time - samples[i - 1].Time);
+                var initial = ClusterPeriods(observedPeriodsMs);
+                if (initial.Count == 0)
+                {
+                    double midLba = 0.5 * (start + end);
+                    initial = new List<double> { periodAt(midLba) / 1e6 };
+                }
+                var discovered = PeriodStateDiscovery.Discover(discoveryDt, expectedTurns, initial);
+                if (discovered.Count > 1)
+                {
+                    activeStatesMs = discovered;
+                    log?.Invoke(string.Create(CultureInfo.InvariantCulture,
+                        $"band {b}: discovered periods {string.Join(",", discovered.Select(v => v.ToString("F4", CultureInfo.InvariantCulture)))} ms"));
+                }
+            }
             double measuredTurns;
             int intervals, unwrapOutliers, switchCount = 0, repairedCount = 0;
             if (activeStatesMs is { Count: > 0 })
@@ -211,7 +232,7 @@ public static class BandScan
                 var dts = new List<double>(samples.Count - 1);
                 for (int i = 1; i < samples.Count; i++) dts.Add(samples[i].Time - samples[i - 1].Time);
                 var statesNs = activeStatesMs.Select(v => v * 1e6).ToArray();
-                var switched = SwitchingUnwrap.Unwrap(dts, expectedTurns, statesNs);
+                var switched = SwitchingUnwrap.Unwrap(dts, expectedTurns, statesNs, minSegment: 10);
                 measuredTurns = switched.Turns;
                 intervals = dts.Count;
                 unwrapOutliers = switched.Outliers;
@@ -268,7 +289,8 @@ public static class BandScan
             results.Add(new Band(start, end, samples.Count, failures,
                 tStart / 1e6, tEnd / 1e6, fitRmsPercent, meanTau / 1e6,
                 measuredTurns, modelTurns, residual, measuredRadius, modelRadius, retried,
-                endPeriodMs, periodDriftPercent, switchCount, repairedCount));
+                endPeriodMs, periodDriftPercent, switchCount, repairedCount,
+                activeStatesMs?.ToArray() ?? Array.Empty<double>()));
             log?.Invoke(string.Create(CultureInfo.InvariantCulture,
                 $"band {b}: winding={measuredTurns:F4} model={modelTurns:F4} residual={residual:F4} turns " +
                 $"r={measuredRadius:F4}/{modelRadius:F4} mm period={tStart / 1e6:F3}-{tEnd / 1e6:F3} ms " +

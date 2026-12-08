@@ -179,6 +179,29 @@ public static class SelfTest
         Check("switching switch count", switched.Switches == 1);
         Check("switching repaired", switched.Repaired >= 2);
 
+
+        // Two-pass discovery: start with only the first state, the long residual run must
+        // produce the second state and the switching decode must recover the true winding.
+        var discoveryDt = new List<double>();
+        var discoveryTheta = new List<double>();
+        for (int i = 0; i < 200; i++)
+        {
+            double theta = 0.3 + 0.1 * (i % 3);
+            discoveryTheta.Add(theta);
+            discoveryDt.Add((2 + theta) * (i < 100 ? 10e6 : 20e6));
+        }
+        var discoveredStates = PeriodStateDiscovery.Discover(discoveryDt, discoveryTheta, new[] { 10e6 }, minSegment: 10);
+        Check("discovery adds second state", discoveredStates.Count == 2);
+        Check("discovery second period", discoveredStates.Any(p => Math.Abs(p / 20e6 - 1) < 0.01));
+        var discoveredDecode = SwitchingUnwrap.Unwrap(discoveryDt, discoveryTheta, discoveredStates, minSegment: 10);
+        Check("discovery turns", Math.Abs(discoveredDecode.Turns - 80.0) < 0.2);
+        Check("discovery switch", discoveredDecode.Switches == 1);
+
+        // A single stable state must not invent a second one.
+        var stableDt = Enumerable.Repeat(2.4 * 20e6, 100).ToList();
+        var stableTheta = Enumerable.Repeat(0.4, 100).ToList();
+        Check("discovery stable", PeriodStateDiscovery.Discover(stableDt, stableTheta, new[] { 20e6 }).Count == 1);
+
         Console.WriteLine($"selftest: {passed} passed, {failed} failed");
         return failed == 0 ? 0 : 1;
     }
