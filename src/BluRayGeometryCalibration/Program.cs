@@ -269,7 +269,12 @@ internal static class Program
             if (parts.Length < 2) continue;
             double radius = double.Parse(parts[1], CultureInfo.InvariantCulture);
             double weight = parts.Length > 2 ? double.Parse(parts[2], CultureInfo.InvariantCulture) : 1;
-            points.Add(new CalibrationPoint(uint.Parse(parts[0], CultureInfo.InvariantCulture), radius, weight));
+            points.Add(new CalibrationPoint(uint.Parse(parts[0], CultureInfo.InvariantCulture), radius, weight)
+            {
+                PeriodMs = parts.Length > 3 && double.TryParse(parts[3], NumberStyles.Float, CultureInfo.InvariantCulture, out double period) ? period : 0,
+                UsableAngles = parts.Length > 4 && int.TryParse(parts[4], NumberStyles.Integer, CultureInfo.InvariantCulture, out int usable) ? usable : 0,
+                DroppedAngles = parts.Length > 5 && int.TryParse(parts[5], NumberStyles.Integer, CultureInfo.InvariantCulture, out int dropped) ? dropped : 0,
+            });
         }
         uint maxLba = points.Max(p => p.Lba);
         if (maxLba >= sectors)
@@ -506,6 +511,7 @@ internal static class Program
         string stage = "all";
         bool dryRun = false;
         string? zoneMap = null;
+        double periodPrior = 0;
         List<double>? states = null;
         for (int i = 0; i < args.Length; i++)
         {
@@ -517,6 +523,7 @@ internal static class Program
                 case "--stage" when i + 1 < args.Length: stage = args[++i].ToLowerInvariant(); break;
                 case "--dry-run": dryRun = true; break;
                 case "--zone-map" when i + 1 < args.Length: zoneMap = args[++i]; break;
+                case "--period-prior" when i + 1 < args.Length: periodPrior = double.Parse(args[++i], CultureInfo.InvariantCulture); break;
                 case "--period-states" when i + 1 < args.Length:
                     states = args[++i].Split(',').Select(v => double.Parse(v, CultureInfo.InvariantCulture)).ToList();
                     break;
@@ -533,7 +540,7 @@ internal static class Program
             if (document.RootElement.TryGetProperty("boundaries", out JsonElement items))
                 boundaries = items.EnumerateArray().Select(value => value.GetDouble()).ToList();
         }
-        return Pipeline.Run(profile, drive, outputDir, states, stage, dryRun, boundaries);
+        return Pipeline.Run(profile, drive, outputDir, states, stage, dryRun, boundaries, periodPrior);
     }
 
     private static void WriteDis(CalibrationResult result, DiscProfile profile,
@@ -779,9 +786,10 @@ internal static class Program
     private static void WriteCsv(CalibrationResult result, string path)
     {
         using var writer = new StreamWriter(path);
-        writer.WriteLine("lba,radius_mm,weight");
+        writer.WriteLine("lba,radius_mm,weight,period_ms,usable_angles,dropped_angles");
         foreach (var point in result.Points)
-            writer.WriteLine($"{point.Lba},{point.RadiusMm:F9},{point.Weight:F12}");
+            writer.WriteLine($"{point.Lba},{point.RadiusMm:F9},{point.Weight:F12}," +
+                $"{point.PeriodMs:F5},{point.UsableAngles},{point.DroppedAngles}");
         Console.WriteLine("wrote " + path);
     }
 }

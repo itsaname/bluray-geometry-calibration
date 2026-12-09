@@ -3,7 +3,12 @@ using System.Globalization;
 namespace BluRayGeometryCalibration;
 
 /// <summary>One measured (LBA, radius) sample with its fitting weight.</summary>
-public readonly record struct CalibrationPoint(uint Lba, double RadiusMm, double Weight);
+public readonly record struct CalibrationPoint(uint Lba, double RadiusMm, double Weight)
+{
+    public double PeriodMs { get; init; }
+    public int UsableAngles { get; init; }
+    public int DroppedAngles { get; init; }
+}
 
 /// <summary>Result of a slope calibration, optionally with cubic pitch coefficients.</summary>
 public sealed record CalibrationResult(
@@ -97,6 +102,7 @@ public static class SlopeCalibration
             double sectorsPerTurn = 2 * Math.PI * rNominal / (profile.SectorBits * bit);
             double[] offsets = AngleOffsets(angleMode, angles, sectorsPerTurn, angleSeed + i);
             var radii = new List<(double Radius, double Weight)>(angles * spacings.Count);
+            var periods = new List<double>(angles * spacings.Count);
             double firstPeriod = 0;
             for (int k = 0; k < angles; k++)
             {
@@ -120,6 +126,7 @@ public static class SlopeCalibration
                     double sigmaRad = Math.Max(sigma, 0.5) * Math.PI / 180;
                     double thetaRad = phase * Math.PI / 180;
                     radii.Add((radius, thetaRad * thetaRad / (radius * radius * sigmaRad * sigmaRad)));
+                    periods.Add(periodMs);
                 }
             }
             if (radii.Count < 3)
@@ -131,7 +138,13 @@ public static class SlopeCalibration
             double weighted = radii.Sum(v => v.Radius * v.Weight) / weightR;
             // The global fit regresses r^2, so sigma_y = 2r*sigma_r and w_y = w_r/(4r^2).
             double weightY = weightR / (4 * weighted * weighted);
-            pointsOut.Add(new CalibrationPoint(lba, weighted, weightY));
+            periods.Sort();
+            pointsOut.Add(new CalibrationPoint(lba, weighted, weightY)
+            {
+                PeriodMs = periods[periods.Count / 2],
+                UsableAngles = radii.Count,
+                DroppedAngles = angles * spacings.Count - radii.Count,
+            });
             log?.Invoke($"{pointsOut.Count}/{points} LBA {lba} r {weighted:F4} mm " +
                         $"angles {radii.Count} spread {radii.Max(v => v.Radius) - radii.Min(v => v.Radius):F3} mm");
         }

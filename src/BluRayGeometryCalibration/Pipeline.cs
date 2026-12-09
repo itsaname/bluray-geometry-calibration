@@ -16,7 +16,7 @@ public static class Pipeline
 
     public static IReadOnlyList<Step> Build(Profile profile, string drive, string outputDir,
         IReadOnlyList<double>? states = null, string stage = "all",
-        IReadOnlyList<double>? zoneBoundaries = null)
+        IReadOnlyList<double>? zoneBoundaries = null, double periodPriorMsPerMm = 0)
     {
         var steps = new List<Step>();
         string Q(string name) => Path.Combine(outputDir, name);
@@ -46,8 +46,11 @@ public static class Pipeline
                 return $"--exclude-lba {low}-{high}";
             }))
             : "";
+        string priorArg = periodPriorMsPerMm > 0
+            ? $"--period-prior {periodPriorMsPerMm.ToString("F4", System.Globalization.CultureInfo.InvariantCulture)}"
+            : "";
         string calibrationArgs = $"--points {points} --angles 6 {(multi ? "--multi-spacing" : "")} " +
-                                 $"--delay-ms 20 --scsi-timeout 5 --scale-tolerance 0.005 {excludes}";
+                                 $"--delay-ms 20 --scsi-timeout 5 --scale-tolerance 0.005 {priorArg} {excludes}";
         Add("geo", $"calibrate --drive {drive} {calibrationArgs} " +
             $"--progress \"{Q("prog-a.txt")}\" --json \"{Q("cal-a.json")}\" --csv \"{Q("cal-a.csv")}\"");
         if (calibrations == 2)
@@ -73,7 +76,7 @@ public static class Pipeline
 
     public static int Run(Profile profile, string drive, string outputDir,
         IReadOnlyList<double>? states, string stage, bool dryRun,
-        IReadOnlyList<double>? zoneBoundaries = null)
+        IReadOnlyList<double>? zoneBoundaries = null, double periodPriorMsPerMm = 0)
     {
         Directory.CreateDirectory(outputDir);
         string? executable = Environment.ProcessPath;
@@ -82,7 +85,7 @@ public static class Pipeline
         string? entryAssembly = Assembly.GetEntryAssembly()?.Location;
 #pragma warning restore IL3000
         bool hostedByDotnet = Path.GetFileNameWithoutExtension(executable).Equals("dotnet", StringComparison.OrdinalIgnoreCase);
-        var steps = Build(profile, drive, outputDir, states, stage, zoneBoundaries);
+        var steps = Build(profile, drive, outputDir, states, stage, zoneBoundaries, periodPriorMsPerMm);
         foreach (var step in steps)
         {
             string command = $"{Path.GetFileName(executable)} {step.Arguments}";

@@ -18,7 +18,9 @@ public static class SpeedZones
         IReadOnlyList<Sample> Samples,
         IReadOnlyList<Zone> Zones,
         IReadOnlyList<double> Boundaries,
-        IReadOnlyList<double> StatesMs);
+        IReadOnlyList<double> StatesMs,
+        double SlopeMsPerMm = 0,
+        double InterceptMs = 0);
 
     public static Map Detect(IReadOnlyList<Sample> samples)
     {
@@ -63,7 +65,8 @@ public static class SpeedZones
         double intercept = meanT - slope * meanR;
         double residual = corrected.Max(s => Math.Abs(s.PeriodMs - (slope * s.RadiusMm + intercept)));
         if (residual / Math.Max(1e-9, meanT) < 0.03)
-            return new(corrected, [new Zone(corrected[0].RadiusMm, corrected[^1].RadiusMm, meanT, corrected.Count)], [], []);
+            return new(corrected, [new Zone(corrected[0].RadiusMm, corrected[^1].RadiusMm, meanT, corrected.Count)], [], [],
+                slope, intercept);
 
         // Otherwise split at residual discontinuities above 3 % of the median period.
         var zones = new List<Zone>();
@@ -86,7 +89,7 @@ public static class SpeedZones
         for (int i = 1; i < zones.Count; i++)
             boundaries.Add((zones[i - 1].EndMm + zones[i].StartMm) / 2);
         var states = zones.Select(z => z.PeriodMs).Distinct().ToList();
-        return new(corrected, zones, boundaries, states);
+        return new(corrected, zones, boundaries, states, slope, intercept);
     }
 
     private static Zone MakeZone(IReadOnlyList<Sample> samples)
