@@ -62,7 +62,7 @@ def main(directories):
     runs = []
     for directory in map(Path, directories):
         for path in sorted(directory.glob("*.csv")):
-            mode = path.stem.split("-")[0]
+            mode = path.stem.split("-", 1)[1] if "-" in path.stem else path.stem
             r, e = residuals(load(path))
             runs.append((mode, path.stem, r, e))
     if not runs:
