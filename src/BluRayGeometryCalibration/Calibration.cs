@@ -60,7 +60,8 @@ public static class SlopeCalibration
         int points = 60, int angles = 6, int reps = 16, double maxFraction = 0.92,
         int delayMs = 0, IReadOnlyList<(uint Start, uint End)>? exclude = null,
         bool multiSpacing = false,
-        Action<string>? log = null, CancellationToken cancel = default)
+        Action<string>? log = null, CancellationToken cancel = default,
+        string angleMode = "fixed", int angleSeed = 0)
     {
         ArgumentNullException.ThrowIfNull(drive);
         if (drive.Capacity == 0) throw new InvalidOperationException("No readable media.");
@@ -94,11 +95,12 @@ public static class SlopeCalibration
                 continue;
             }
             double sectorsPerTurn = 2 * Math.PI * rNominal / (profile.SectorBits * bit);
+            double[] offsets = AngleOffsets(angleMode, angles, sectorsPerTurn, angleSeed + i);
             var radii = new List<(double Radius, double Weight)>(angles * spacings.Count);
             double firstPeriod = 0;
             for (int k = 0; k < angles; k++)
             {
-                uint probe = lba + (uint)Math.Round(k * sectorsPerTurn / angles);
+                uint probe = lba + (uint)Math.Round(offsets[k]);
                 foreach (uint spacing in spacings)
                 {
                     if (probe + spacing >= total) continue;
@@ -138,6 +140,21 @@ public static class SlopeCalibration
             $"linear fit inner={result.InnerRadiusMm:F4} outer={result.OuterRadiusMm:F4} " +
             $"rms={result.RmsResidualMm:F4} mm"));
         return result;
+    }
+
+    private static double[] AngleOffsets(string mode, int angles, double sectorsPerTurn, int seed)
+    {
+        if (mode == "fixed") return Enumerable.Range(0, angles)
+            .Select(k => k * sectorsPerTurn / angles).ToArray();
+        var random = new Random(seed);
+        if (mode == "random") return Enumerable.Range(0, angles)
+            .Select(_ => random.NextDouble() * sectorsPerTurn)
+            .OrderBy(value => value).ToArray();
+        // Stratified: one jittered sample per angular bin. Keeps low-order harmonics
+        // balanced while decorrelating a fixed per-bin bias from radius to radius.
+        double half = 0.5 * sectorsPerTurn / angles;
+        return Enumerable.Range(0, angles).Select(k =>
+            k * sectorsPerTurn / angles + (random.NextDouble() * 2 - 1) * 0.5 * half).ToArray();
     }
 
     /// <summary>Refit an existing set of measured points (used by the CLI `fit` command and tests).</summary>

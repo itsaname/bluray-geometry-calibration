@@ -70,6 +70,8 @@ internal static class Program
               --scsi-timeout <s>   SCSI command timeout (default 30, use 5 for fragile drives)
               --no-fua             Do not set FUA (diagnostic for failing reads)
               --multi-spacing      Measure 32/64/96-sector spacings and combine by Fisher weight
+              --angle-mode fixed|random|stratified  Angular sampling mode (default fixed)
+              --angle-seed <n>     Seed for random/stratified angular sampling
               --delay-ms <ms>      Delay between points (default 0)
               --exclude-lba a-b    Skip this absolute LBA range (repeatable)
               --period-scale <f>   Scale the measured period (sensitivity test)
@@ -121,6 +123,8 @@ internal static class Program
         bool noFua = false, multiSpacing = false;
         var exclude = new List<(uint Start, uint End)>();
         int points = 60, angles = 6, reps = 16;
+    string angleMode = "fixed";
+    int angleSeed = 0;
         double maxFraction = 0.92;
         bool cubic = false, quiet = false, strictScale = false;
         double expectInner = 24.0, expectOuter = 58.0, expectPitch = 0.32, scaleTolerance = 0.005;
@@ -132,6 +136,8 @@ internal static class Program
                 case "--points" when i + 1 < args.Length: points = int.Parse(args[++i]); break;
                 case "--angles" when i + 1 < args.Length: angles = int.Parse(args[++i]); break;
                 case "--reps" when i + 1 < args.Length: reps = int.Parse(args[++i]); break;
+            case "--angle-mode" when i + 1 < args.Length: angleMode = args[++i]; break;
+            case "--angle-seed" when i + 1 < args.Length: angleSeed = int.Parse(args[++i]); break;
                 case "--max-frac" when i + 1 < args.Length: maxFraction = double.Parse(args[++i]); break;
                 case "--json" when i + 1 < args.Length: json = args[++i]; break;
                 case "--csv" when i + 1 < args.Length: csv = args[++i]; break;
@@ -185,7 +191,8 @@ internal static class Program
                 progress.WriteLine(line);
             };
         }
-        var result = SlopeCalibration.Run(reader, profile, points, angles, reps, maxFraction, delayMs, exclude, multiSpacing, log);
+        var result = SlopeCalibration.Run(reader, profile, points, angles, reps, maxFraction, delayMs, exclude, multiSpacing, log,
+                angleMode: angleMode, angleSeed: angleSeed);
         if (cubic) result = SlopeCalibration.FitPoints(result.Points, profile, cubic: true);
         Print(result);
         var scaleCheck = ScaleCheck.Run(result, profile, expectInner, expectOuter, expectPitch, scaleTolerance);
