@@ -687,6 +687,7 @@ internal static class Program
         List<double>? periodStates = null;
         bool periodAuto = false;
         string? cubicModel = null;
+        var bandExclude = new List<(uint Start, uint End)>();
         double start = 0.02, end = 0.92;
         for (int i = 0; i < args.Length; i++)
         {
@@ -700,6 +701,12 @@ internal static class Program
                 case "--end-frac" when i + 1 < args.Length: end = double.Parse(args[++i]); break;
                 case "--speed" when i + 1 < args.Length: speed = int.Parse(args[++i]); break;
                 case "--gap-ms" when i + 1 < args.Length: gapMs = int.Parse(args[++i]); break;
+                case "--exclude-lba" when i + 1 < args.Length:
+                {
+                    var parts = args[++i].Split('-');
+                    if (parts.Length == 2) bandExclude.Add((uint.Parse(parts[0]), uint.Parse(parts[1])));
+                    break;
+                }
                 case "--inner" when i + 1 < args.Length: innerMm = double.Parse(args[++i]); break;
                 case "--outer" when i + 1 < args.Length: outerMm = double.Parse(args[++i]); break;
                 case "--period-scale" when i + 1 < args.Length: periodScale = double.Parse(args[++i]); break;
@@ -738,7 +745,7 @@ internal static class Program
             radiusModel = lba => spiral.RadiusAtArcLength(Math.Min(spiral.TrackLengthMm, lba * sectorArc));
             Console.WriteLine($"using cubic model: ri={ci:F4} ro={co:F4} c=({c1:E2},{c2:E2},{c3:E2})");
         }
-        var result = BandScan.Run(reader, profile, bands, length, chunk, start, end, speed, label, gapMs, innerMm, outerMm, periodScale, radiusModel, fixedPeriodMs, periodStates, periodAuto,
+        var result = BandScan.Run(reader, profile, bands, length, chunk, start, end, speed, label, gapMs, innerMm, outerMm, periodScale, radiusModel, fixedPeriodMs, periodStates, periodAuto, bandExclude,
             line => Console.WriteLine("  " + line));
         Console.WriteLine($"bands={result.Bands.Count} rejected={result.RejectedBands} " +
                           $"meanResidual={result.MeanResidualTurns:F4} turns " +

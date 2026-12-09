@@ -63,7 +63,7 @@ public static class Pipeline
             ? $"--period-states {string.Join(",", states.Select(v => v.ToString("F4", System.Globalization.CultureInfo.InvariantCulture)))}"
             : "--period-auto";
         Add("band", $"band --drive {drive} --bands {bands} --length 100000 --chunk 64 " +
-            $"--start-frac 0.05 --end-frac {endFraction:F2} {stateArg} --json \"{Q("band.json")}\" --csv \"{Q("band.csv")}\"");
+            $"--start-frac 0.05 --end-frac {endFraction:F2} {stateArg} {excludes} --json \"{Q("band.json")}\" --csv \"{Q("band.csv")}\"");
 
         Add("stats", $"fit --csv \"{Q("cal-a.csv")}\" --profile-monotone --bootstrap 300 " +
             $"--bootstrap-json \"{Q("fit-bootstrap.json")}\" " +

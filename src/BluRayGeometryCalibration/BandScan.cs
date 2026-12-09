@@ -34,6 +34,7 @@ public static class BandScan
         double innerMm = 24.0, double outerMm = 58.0,
         double periodScale = 1.0, Func<double, double>? radiusModel = null, double? fixedPeriodMs = null,
         IReadOnlyList<double>? periodStatesMs = null, bool periodAuto = false,
+        IReadOnlyList<(uint Start, uint End)>? exclude = null,
         Action<string>? log = null, CancellationToken cancel = default)
     {
         ArgumentNullException.ThrowIfNull(drive);
@@ -64,6 +65,11 @@ public static class BandScan
             uint end = Math.Min(total, start + (uint)lengthSectors);
             end = end / 32 * 32;
             if (end <= start + (uint)chunk * 4) continue;
+            if (exclude is not null && exclude.Any(range => start <= range.End && end >= range.Start))
+            {
+                rejected.Add($"band {b} overlaps an excluded speed-zone boundary");
+                continue;
+            }
 
             Func<double, double> periodAt;
             double fitRmsPercent, tStart, tEnd;
