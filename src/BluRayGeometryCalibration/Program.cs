@@ -74,6 +74,7 @@ internal static class Program
               --multi-spacing      Measure 32/64/96-sector spacings and combine by Fisher weight
               --angle-mode fixed|random|stratified  Angular sampling mode (default fixed)
               --angle-seed <n>     Seed for random/stratified angular sampling
+              --period-prior <ms/mm> Constrain period estimates to this slope (e.g. 0.635)
               --delay-ms <ms>      Delay between points (default 0)
               --exclude-lba a-b    Skip this absolute LBA range (repeatable)
               --period-scale <f>   Scale the measured period (sensitivity test)
@@ -127,6 +128,7 @@ internal static class Program
         int points = 60, angles = 6, reps = 16;
     string angleMode = "fixed";
     int angleSeed = 0;
+    double periodPrior = 0;
         double maxFraction = 0.92;
         bool cubic = false, quiet = false, strictScale = false;
         double expectInner = 24.0, expectOuter = 58.0, expectPitch = 0.32, scaleTolerance = 0.005;
@@ -140,6 +142,7 @@ internal static class Program
                 case "--reps" when i + 1 < args.Length: reps = int.Parse(args[++i]); break;
             case "--angle-mode" when i + 1 < args.Length: angleMode = args[++i]; break;
             case "--angle-seed" when i + 1 < args.Length: angleSeed = int.Parse(args[++i]); break;
+            case "--period-prior" when i + 1 < args.Length: periodPrior = double.Parse(args[++i], CultureInfo.InvariantCulture); break;
                 case "--max-frac" when i + 1 < args.Length: maxFraction = double.Parse(args[++i]); break;
                 case "--json" when i + 1 < args.Length: json = args[++i]; break;
                 case "--csv" when i + 1 < args.Length: csv = args[++i]; break;
@@ -194,7 +197,7 @@ internal static class Program
             };
         }
         var result = SlopeCalibration.Run(reader, profile, points, angles, reps, maxFraction, delayMs, exclude, multiSpacing, log,
-                angleMode: angleMode, angleSeed: angleSeed);
+                angleMode: angleMode, angleSeed: angleSeed, periodPriorMsPerMm: periodPrior);
         if (cubic) result = SlopeCalibration.FitPoints(result.Points, profile, cubic: true);
         Print(result);
         var scaleCheck = ScaleCheck.Run(result, profile, expectInner, expectOuter, expectPitch, scaleTolerance);
@@ -397,7 +400,8 @@ internal static class Program
             double fraction = (radius * radius - 24.0 * 24.0) / (58.0 * 58.0 - 24.0 * 24.0);
             uint lba = (uint)(profile.TotalSectors * fraction);
             lba = lba / 32 * 32;
-            var probe = PeriodDiagnostics.Run(reader, profile, lba, count, gapMs);
+            double expectedPeriodMs = 0.635 * radius;
+            var probe = PeriodDiagnostics.Run(reader, profile, lba, count, gapMs, expectedPeriodMs: expectedPeriodMs);
             probes.Add(new SpeedZones.Sample(radius, probe.FullPeriodMs, probe.Coherence));
             Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
                 $"{radius:F2} mm: {probe.FullPeriodMs:F4} ms coherence {probe.Coherence:F3}"));

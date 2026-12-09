@@ -38,9 +38,15 @@ public static class PhaseMath
         return Stats(ordered);
     }
 
-    public static PeriodFit EstimatePeriod(IReadOnlyList<double> timesNs, double minNs, double maxNs)
+    public static PeriodFit EstimatePeriod(IReadOnlyList<double> timesNs, double minNs, double maxNs,
+        double priorNs = 0)
     {
         ArgumentNullException.ThrowIfNull(timesNs);
+        if (priorNs > 0)
+        {
+            minNs = Math.Max(minNs, priorNs * 0.80);
+            maxNs = Math.Min(maxNs, priorNs * 1.20);
+        }
         if (timesNs.Count < 4 || !(maxNs > minNs)) return new(double.NaN, 0);
         // The coarse grid must be fine enough that the phase does not drift across the sample
         // span: a step of minNs*1e-4 keeps a 200-turn observation within ~0.1 rad.

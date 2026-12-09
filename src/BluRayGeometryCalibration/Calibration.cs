@@ -61,7 +61,7 @@ public static class SlopeCalibration
         int delayMs = 0, IReadOnlyList<(uint Start, uint End)>? exclude = null,
         bool multiSpacing = false,
         Action<string>? log = null, CancellationToken cancel = default,
-        string angleMode = "fixed", int angleSeed = 0)
+        string angleMode = "fixed", int angleSeed = 0, double periodPriorMsPerMm = 0)
     {
         ArgumentNullException.ThrowIfNull(drive);
         if (drive.Capacity == 0) throw new InvalidOperationException("No readable media.");
@@ -107,7 +107,9 @@ public static class SlopeCalibration
                     if (Blocked(probe) || Blocked(probe + spacing)) continue;
                     double expectedThetaRad = spacing * profile.SectorBits * bit / rNominal;
                     log?.Invoke($"measure LBA {probe} -> {probe + spacing}");
-                    var measured = Measure(drive, probe, probe + spacing, reps, expectedThetaRad, cancel);
+                    double periodPriorMs = periodPriorMsPerMm > 0
+                        ? periodPriorMsPerMm * rNominal : 0;
+                    var measured = Measure(drive, probe, probe + spacing, reps, expectedThetaRad, cancel, periodPriorMs);
                     if (measured is null) continue;
                     var (phase, sigma, coherence, periodMs) = measured.Value;
                     if (phase < 8 || phase > 175) continue;
@@ -178,7 +180,7 @@ public static class SlopeCalibration
 
     private static (double Phase, double Sigma, double Coherence, double PeriodMs)? Measure(
         ITimedReadDrive drive, uint first, uint second, int reps, double expectedThetaRad,
-        CancellationToken cancel)
+        CancellationToken cancel, double periodPriorMs = 0)
     {
         for (int attempt = 0; attempt < 4; attempt++)
         {
@@ -205,7 +207,8 @@ public static class SlopeCalibration
                     diffs.Add(b - a);
                 }
                 if (times.Count < take * 2 / 3) continue;
-                var period = PhaseMath.EstimatePeriod(times, 2e6, 120e6);
+                var period = PhaseMath.EstimatePeriod(times, 2e6, 120e6,
+                    periodPriorMs > 0 ? periodPriorMs * 1e6 : 0);
                 if (period.Coherence < 0.90 || !double.IsFinite(period.PeriodNs)) continue;
                 double chosenPeriod = ChoosePeriod(period.PeriodNs, period.Coherence,
                     times, diffs, expectedThetaRad);
