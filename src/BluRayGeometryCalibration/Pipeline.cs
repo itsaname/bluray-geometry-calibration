@@ -54,7 +54,9 @@ public static class Pipeline
             $"--start-frac 0.05 --end-frac {endFraction:F2} {stateArg} --json \"{Q("band.json")}\" --csv \"{Q("band.csv")}\"");
 
         Add("stats", $"fit --csv \"{Q("cal-a.csv")}\" --profile-monotone --bootstrap 300 " +
-            $"--profile-likelihood --cubic-report \"{Q("cubic.json")}\" --json \"{Q("fit.json")}\"");
+            $"--bootstrap-json \"{Q("fit-bootstrap.json")}\" " +
+            $"--profile-likelihood --profile-likelihood-json \"{Q("fit-profile.json")}\" " +
+            $"--cubic-report \"{Q("cubic.json")}\" --json \"{Q("fit.json")}\"");
         if (calibrations == 2)
             Add("stats", $"analyze \"{Q("cal-a.json")}\" \"{Q("cal-b.json")}\" --json \"{Q("sessions.json")}\"");
         return steps;
