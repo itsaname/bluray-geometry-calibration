@@ -36,4 +36,43 @@ public static class PeriodDiagnostics
         return new Probe(full.PeriodNs / 1e6, firstHalf.PeriodNs / 1e6,
             secondHalf.PeriodNs / 1e6, full.Coherence, spanMs, times.Count);
     }
+
+    public readonly record struct Harmonic(
+        int Ratio, double NominalPeriodMs, double Power,
+        double BestPeriodMs, double BestPower);
+
+    public static IReadOnlyList<Harmonic> Harmonics(ITimedReadDrive drive, DiscProfile profile,
+        uint lba, int count, double expectedPeriodMs, int gapMs = 10, CancellationToken cancel = default)
+    {
+        uint second = lba + profile.AlignSectors;
+        var times = new List<double>(count);
+        for (int i = 0; i < count; i++)
+        {
+            cancel.ThrowIfCancellationRequested();
+            Thread.Sleep(Random.Shared.Next(0, Math.Max(1, gapMs)));
+            if (!drive.TryRead(lba, out double first, out _)) continue;
+            times.Add(first);
+            Thread.Sleep(Random.Shared.Next(0, Math.Max(1, gapMs / 3)));
+            drive.TryRead(second, out _, out _);
+        }
+        double priorNs = expectedPeriodMs * 1e6;
+        var fundamental = PhaseMath.EstimatePeriod(times, 2e6, 120e6, priorNs);
+        if (!double.IsFinite(fundamental.PeriodNs) || fundamental.PeriodNs <= 0) return [];
+        var result = new List<Harmonic>();
+        for (int ratio = 1; ratio <= 8; ratio++)
+        {
+            double nominalNs = fundamental.PeriodNs / ratio;
+            if (nominalNs < 2e6) break;
+            double power = PhaseMath.Coherence(times, nominalNs);
+            double bestPeriod = nominalNs, bestPower = power;
+            for (double offset = -0.03; offset <= 0.0301; offset += 0.001)
+            {
+                double candidate = nominalNs * (1 + offset);
+                double candidatePower = PhaseMath.Coherence(times, candidate);
+                if (candidatePower > bestPower) { bestPower = candidatePower; bestPeriod = candidate; }
+            }
+            result.Add(new Harmonic(ratio, nominalNs / 1e6, power, bestPeriod / 1e6, bestPower));
+        }
+        return result;
+    }
 }

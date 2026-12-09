@@ -21,6 +21,7 @@ internal static class Program
                 "info" => Info(args[1..]),
                 "perioddiag" => PeriodDiag(args[1..]),
     "zones" => Zones(args[1..]),
+    "harmonics" => Harmonics(args[1..]),
                 "analyze" => AnalyzeCommand(args[1..]),
                 "joint" => JointCommand(args[1..]),
                 "pipeline" => PipelineCommand(args[1..]),
@@ -54,6 +55,7 @@ internal static class Program
               bluray-geometry-calibration band --drive E: [options]
               bluray-geometry-calibration perioddiag --drive E: --lba-frac 0.05 --count 32 --reps 8
               bluray-geometry-calibration zones --drive E: [--samples 10] [--count 32] [--json zones.json]
+              bluray-geometry-calibration harmonics --drive E: [--radii 26,29,32] [--count 64] [--json out.json]
               bluray-geometry-calibration pipeline --drive E: --profile best [--dry-run]
               bluray-geometry-calibration info --drive E: [--json out.json]
               bluray-geometry-calibration analyze file.json... [--json out.json]
@@ -373,6 +375,52 @@ internal static class Program
         return 0;
     }
 
+
+    private static int Harmonics(string[] args)
+    {
+        string? drive = null, json = null;
+        int count = 64, gapMs = 10;
+        var radii = new List<double> { 26, 29, 32, 36, 39, 43, 46, 50, 53, 57 };
+        for (int i = 0; i < args.Length; i++)
+        {
+            switch (args[i])
+            {
+                case "--drive" when i + 1 < args.Length: drive = args[++i]; break;
+                case "--radii" when i + 1 < args.Length: radii = args[++i].Split(',').Select(v => double.Parse(v, CultureInfo.InvariantCulture)).ToList(); break;
+                case "--count" when i + 1 < args.Length: count = int.Parse(args[++i]); break;
+                case "--gap-ms" when i + 1 < args.Length: gapMs = int.Parse(args[++i]); break;
+                case "--json" when i + 1 < args.Length: json = args[++i]; break;
+                default: throw new ArgumentException($"unknown option '{args[i]}'");
+            }
+        }
+        if (drive is null) throw new ArgumentException("--drive is required");
+        using var reader = SptiDrive.Open(drive);
+        var profile = DiscProfile.BluRay(reader.Capacity);
+        var rows = new List<object>();
+        foreach (double radius in radii)
+        {
+            double fraction = (radius * radius - 24.0 * 24.0) / (58.0 * 58.0 - 24.0 * 24.0);
+            uint lba = (uint)(profile.TotalSectors * fraction);
+            lba = lba / 32 * 32;
+            var harmonics = PeriodDiagnostics.Harmonics(reader, profile, lba, count, 0.635 * radius, gapMs);
+            Console.WriteLine($"== {radius:F2} mm");
+            foreach (var harmonic in harmonics)
+            {
+                Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                    $"  1/{harmonic.Ratio}: nominal {harmonic.NominalPeriodMs:F4} ms power {harmonic.Power:F4}; best {harmonic.BestPeriodMs:F4} ms power {harmonic.BestPower:F4}"));
+                rows.Add(new { radiusMm = radius, ratio = harmonic.Ratio,
+                    nominalPeriodMs = harmonic.NominalPeriodMs, power = harmonic.Power,
+                    bestPeriodMs = harmonic.BestPeriodMs, bestPower = harmonic.BestPower });
+            }
+        }
+        if (json is not null)
+        {
+            var options = new JsonSerializerOptions { WriteIndented = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+            File.WriteAllText(json, JsonSerializer.Serialize(rows, options));
+            Console.WriteLine("wrote " + json);
+        }
+        return 0;
+    }
 
     private static int Zones(string[] args)
     {
