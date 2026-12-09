@@ -74,6 +74,8 @@ internal static class Program
               --scsi-timeout <s>   SCSI command timeout (default 30, use 5 for fragile drives)
               --no-fua             Do not set FUA (diagnostic for failing reads)
               --multi-spacing      Measure 32/64/96-sector spacings and combine by Fisher weight
+              --empirical-weights  Fit with radial-bin empirical sigma instead of timing weights
+              --student-t          Student-t IRLS robust weights (nu=4)
               --angle-mode fixed|random|stratified  Angular sampling mode (default fixed)
               --angle-seed <n>     Seed for random/stratified angular sampling
               --period-prior <ms/mm> Constrain period estimates to this slope (e.g. 0.635)
@@ -232,7 +234,7 @@ internal static class Program
         bool profileLikelihood = false;
         string? profileLikelihoodJson = null;
         uint sectors = 12_219_392;
-        bool cubic = false, strictScale = false;
+        bool cubic = false, strictScale = false, empiricalWeights = false, studentT = false;
         double expectInner = 24.0, expectOuter = 58.0, expectPitch = 0.32, scaleTolerance = 0.005;
         for (int i = 0; i < args.Length; i++)
         {
@@ -252,6 +254,8 @@ internal static class Program
                 case "--profile-likelihood-json" when i + 1 < args.Length: profileLikelihoodJson = args[++i]; break;
                 case "--sectors" when i + 1 < args.Length: sectors = uint.Parse(args[++i]); break;
                 case "--cubic": cubic = true; break;
+                case "--empirical-weights": empiricalWeights = true; break;
+                case "--student-t": studentT = true; break;
                 case "--expect-inner" when i + 1 < args.Length: expectInner = double.Parse(args[++i], CultureInfo.InvariantCulture); break;
                 case "--expect-outer" when i + 1 < args.Length: expectOuter = double.Parse(args[++i], CultureInfo.InvariantCulture); break;
                 case "--expect-pitch" when i + 1 < args.Length: expectPitch = double.Parse(args[++i], CultureInfo.InvariantCulture); break;
@@ -280,7 +284,7 @@ internal static class Program
         if (maxLba >= sectors)
             throw new ArgumentException($"--sectors {sectors} must exceed the largest CSV LBA {maxLba}");
         var profile = DiscProfile.BluRay(sectors);
-        var result = SlopeCalibration.FitPoints(points, profile, cubic);
+        var result = SlopeCalibration.FitPoints(points, profile, cubic, empiricalWeights, studentT);
         Print(result);
         var scaleCheck = ScaleCheck.Run(result, profile, expectInner, expectOuter, expectPitch, scaleTolerance);
         Console.WriteLine(scaleCheck.Message);

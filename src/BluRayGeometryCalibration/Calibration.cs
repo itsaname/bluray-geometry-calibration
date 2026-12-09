@@ -174,11 +174,14 @@ public static class SlopeCalibration
 
     /// <summary>Refit an existing set of measured points (used by the CLI `fit` command and tests).</summary>
     public static CalibrationResult FitPoints(IReadOnlyList<CalibrationPoint> points, DiscProfile profile,
-        bool cubic = false)
+        bool cubic = false, bool empiricalWeights = false, bool studentT = false)
     {
         if (points.Count < 6) throw new InvalidOperationException($"Only {points.Count} points.");
         uint total = profile.TotalSectors;
-        var fit = RobustFit(points.ToList());
+        List<CalibrationPoint> fitting = points.ToList();
+        if (empiricalWeights) fitting = ApplyEmpiricalWeights(fitting);
+        if (studentT) fitting = ApplyStudentT(fitting);
+        var fit = RobustFit(fitting);
         double inner = Math.Sqrt(Math.Max(0, fit.A));
         double outer = Math.Sqrt(Math.Max(0, fit.A + fit.B * total));
         double pitchUm = fit.B * Math.PI / (profile.SectorBits * profile.BitMm) * 1000;
@@ -188,7 +191,68 @@ public static class SlopeCalibration
         double varOuter2 = fit.VarA + (double)total * total * fit.VarB + 2 * total * fit.CovAb;
         double seOuter = outer > 0 ? Math.Sqrt(Math.Max(0, varOuter2)) / (2 * outer) : 0;
         return new(inner, outer, pitchUm, fit.RmsMm, seInner, seOuter, fit.ReducedChi2,
-            fit.UnweightedRms, suspect, points, cubicFit);
+            fit.UnweightedRms, suspect, fitting, cubicFit);
+    }
+
+    /// <summary>
+    /// Student-t IRLS weights (nu=4). Keeps the timing weights but lets large residuals
+    /// reduce their own influence; unlike binning, this does not estimate a weight from the
+    /// same point it is applied to.
+    /// </summary>
+    private static List<CalibrationPoint> ApplyStudentT(List<CalibrationPoint> points)
+    {
+        var current = points.ToList();
+        for (int iteration = 0; iteration < 6; iteration++)
+        {
+            var stats = WeightedFit(current);
+            double[] residuals = current.Select(p =>
+                p.RadiusMm - Math.Sqrt(Math.Max(0, stats.A + stats.B * p.Lba))).ToArray();
+            double[] abs = residuals.Select(Math.Abs).OrderBy(v => v).ToArray();
+            double scale = Math.Max(0.002, 1.4826 * abs[abs.Length / 2]);
+            for (int i = 0; i < current.Count; i++)
+            {
+                double u = Math.Pow(residuals[i] / scale, 2);
+                double robust = 5.0 / (4.0 + u);
+                current[i] = current[i] with { Weight = points[i].Weight * robust };
+            }
+        }
+        double mean = current.Average(p => p.Weight);
+        if (mean > 0)
+            for (int i = 0; i < current.Count; i++) current[i] = current[i] with { Weight = current[i].Weight / mean };
+        return current;
+    }
+
+    /// <summary>
+    /// Replace the timing-derived weights with empirical radial variances. The timing weights
+    /// are deliberately conservative (chi2/dof is typically 0.4-0.8), so a zone with genuinely
+    /// larger point scatter is under-weighted. Binning by radius and using a robust sigma makes
+    /// the fit honest about that heteroscedasticity without discarding the zone.
+    /// </summary>
+    private static List<CalibrationPoint> ApplyEmpiricalWeights(List<CalibrationPoint> points)
+    {
+        var result = new List<CalibrationPoint>(points.Count);
+        double[] edges = [24, 30, 36, 40, 44, 48, 52, 56, 60];
+        foreach (var point in points)
+        {
+            // Leave the point itself out of its sigma estimate; otherwise a single point can
+            // set its own weight and the refit collapses the weighted RMS to zero.
+            var bucket = points.Where(other => other.Lba != point.Lba
+                && other.RadiusMm >= edges.Last(edge => edge <= point.RadiusMm)
+                && other.RadiusMm < edges.First(edge => edge > point.RadiusMm)).ToList();
+            double sigma;
+            if (bucket.Count >= 4)
+            {
+                double median = bucket.Select(p => p.RadiusMm).OrderBy(v => v).ElementAt(bucket.Count / 2);
+                sigma = 1.4826 * bucket.Select(p => Math.Abs(p.RadiusMm - median)).OrderBy(v => v).ElementAt(bucket.Count / 2);
+            }
+            else sigma = 0.010;
+            sigma = Math.Max(0.002, sigma);
+            result.Add(point with { Weight = 1.0 / (4 * point.RadiusMm * point.RadiusMm * sigma * sigma) });
+        }
+        double mean = result.Average(p => p.Weight);
+        if (mean > 0)
+            for (int i = 0; i < result.Count; i++) result[i] = result[i] with { Weight = result[i].Weight / mean };
+        return result;
     }
 
     private static (double Phase, double Sigma, double Coherence, double PeriodMs)? Measure(

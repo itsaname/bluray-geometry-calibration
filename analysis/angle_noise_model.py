@@ -50,9 +50,11 @@ def mixture_mle(values: np.ndarray, outlier_scale: float = 4.0):
     for sigma in np.linspace(max(1e-4, np.median(np.abs(values)) / 3), max(values) / 2 + 1e-4, 160):
         core = np.exp(-0.5 * (values / sigma) ** 2) / sigma
         tail = np.exp(-0.5 * (values / (outlier_scale * sigma)) ** 2) / (outlier_scale * sigma)
-        for p in np.linspace(0.0001, 0.35, 80):
+        for p in np.linspace(0.0001, 0.50, 120):
             density = (1 - p) * core + p * tail
-            score = np.log(np.maximum(density, 1e-300)).sum()
+            # Beta(1, 9) prior: the tail is expected but should not be allowed to run
+            # to an unidentifiable 50 % just because a small bin has few points.
+            score = np.log(np.maximum(density, 1e-300)).sum() + 8 * math.log(1 - p)
             if score > best[0]:
                 best = (score, sigma, p)
     return best[1], best[2]
@@ -104,8 +106,17 @@ def main(directories):
         values = np.concatenate([run[3] for run in runs if run[0] == mode])
         core = 1.4826 * np.median(np.abs(values - np.median(values)))
         sigma, p = mixture_mle(values)
+        # Point-level bootstrap interval; it is descriptive only because points within a
+        # run are correlated.
+        rng = np.random.default_rng(7)
+        ps = []
+        for _ in range(200):
+            sample = values[rng.integers(0, values.size, values.size)]
+            _, pb = mixture_mle(sample)
+            ps.append(pb)
+        lo, hi = np.quantile(ps, [0.025, 0.975])
         print(f"{mode:<9} n={values.size:3d} core={core:.5f} mm  "
-              f"mixture sigma={sigma:.5f} mm  p={100*p:.1f}%  rms={np.sqrt(np.mean(values**2)):.5f} mm")
+              f"mixture sigma={sigma:.5f} mm  p={100*p:.1f}% [{100*lo:.1f}, {100*hi:.1f}]  rms={np.sqrt(np.mean(values**2)):.5f} mm")
 
     print()
     print("Run summaries")
