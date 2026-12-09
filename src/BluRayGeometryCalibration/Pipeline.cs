@@ -66,7 +66,9 @@ public static class Pipeline
         Directory.CreateDirectory(outputDir);
         string? executable = Environment.ProcessPath;
         if (executable is null) throw new InvalidOperationException("Cannot locate the running executable.");
+#pragma warning disable IL3000
         string? entryAssembly = Assembly.GetEntryAssembly()?.Location;
+#pragma warning restore IL3000
         bool hostedByDotnet = Path.GetFileNameWithoutExtension(executable).Equals("dotnet", StringComparison.OrdinalIgnoreCase);
         var steps = Build(profile, drive, outputDir, states, stage);
         foreach (var step in steps)
