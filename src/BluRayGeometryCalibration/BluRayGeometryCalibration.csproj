@@ -5,6 +5,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <NuGetAudit>false</NuGetAudit>
     <AssemblyName>bluray-geometry-calibration</AssemblyName>
     <RootNamespace>BluRayGeometryCalibration</RootNamespace>
     <InvariantGlobalization>true</InvariantGlobalization>

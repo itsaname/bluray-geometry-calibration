@@ -66,7 +66,8 @@ public static class SlopeCalibration
         int delayMs = 0, IReadOnlyList<(uint Start, uint End)>? exclude = null,
         bool multiSpacing = false,
         Action<string>? log = null, CancellationToken cancel = default,
-        string angleMode = "fixed", int angleSeed = 0, double periodPriorMsPerMm = 0)
+        string angleMode = "fixed", int angleSeed = 0, double periodPriorMsPerMm = 0,
+        double pointTimeoutSeconds = 0, int chunkPoints = 0, double cooldownSeconds = 0)
     {
         ArgumentNullException.ThrowIfNull(drive);
         if (drive.Capacity == 0) throw new InvalidOperationException("No readable media.");
@@ -76,11 +77,18 @@ public static class SlopeCalibration
         angles = Math.Max(3, angles);
 
         var pointsOut = new List<CalibrationPoint>();
+        int processed = 0;
         var order = Enumerable.Range(0, points).ToArray();
         Random.Shared.Shuffle(order);
         foreach (int i in order)
         {
             cancel.ThrowIfCancellationRequested();
+            if (chunkPoints > 0 && processed > 0 && processed % chunkPoints == 0 && cooldownSeconds > 0)
+            {
+                log?.Invoke($"cooldown {cooldownSeconds:F0} s after {processed} points");
+                Thread.Sleep(TimeSpan.FromSeconds(cooldownSeconds));
+            }
+            processed++;
             if (delayMs > 0) Thread.Sleep(delayMs);
             double frac = 0.02 + (maxFraction - 0.02) * i / Math.Max(1, points - 1);
             double rNominal = Math.Sqrt(24.0 * 24.0 + (58.0 * 58.0 - 24.0 * 24.0) * frac);
@@ -115,7 +123,8 @@ public static class SlopeCalibration
                     log?.Invoke($"measure LBA {probe} -> {probe + spacing}");
                     double periodPriorMs = periodPriorMsPerMm > 0
                         ? periodPriorMsPerMm * rNominal : 0;
-                    var measured = Measure(drive, probe, probe + spacing, reps, expectedThetaRad, cancel, periodPriorMs);
+                    var measured = Measure(drive, probe, probe + spacing, reps, expectedThetaRad, cancel, periodPriorMs,
+                        pointTimeoutSeconds);
                     if (measured is null) continue;
                     var (phase, sigma, coherence, periodMs) = measured.Value;
                     if (phase < 8 || phase > 175) continue;
@@ -236,9 +245,10 @@ public static class SlopeCalibration
         {
             // Leave the point itself out of its sigma estimate; otherwise a single point can
             // set its own weight and the refit collapses the weighted RMS to zero.
+            double lowEdge = edges.LastOrDefault(edge => edge <= point.RadiusMm, edges[0]);
+            double highEdge = edges.FirstOrDefault(edge => edge > point.RadiusMm, edges[^1]);
             var bucket = points.Where(other => other.Lba != point.Lba
-                && other.RadiusMm >= edges.Last(edge => edge <= point.RadiusMm)
-                && other.RadiusMm < edges.First(edge => edge > point.RadiusMm)).ToList();
+                && other.RadiusMm >= lowEdge && other.RadiusMm < highEdge).ToList();
             double sigma;
             if (bucket.Count >= 4)
             {
@@ -257,10 +267,13 @@ public static class SlopeCalibration
 
     private static (double Phase, double Sigma, double Coherence, double PeriodMs)? Measure(
         ITimedReadDrive drive, uint first, uint second, int reps, double expectedThetaRad,
-        CancellationToken cancel, double periodPriorMs = 0)
+        CancellationToken cancel, double periodPriorMs = 0, double pointTimeoutSeconds = 0)
     {
+        var deadline = pointTimeoutSeconds > 0
+            ? DateTime.UtcNow.AddSeconds(pointTimeoutSeconds) : DateTime.MaxValue;
         for (int attempt = 0; attempt < 4; attempt++)
         {
+            if (DateTime.UtcNow > deadline) return null;
             cancel.ThrowIfCancellationRequested();
             // Short blocks bound CLV drift; honour the requested total pair count exactly.
             int blockSize = Math.Min(12, Math.Max(4, reps));
@@ -270,6 +283,7 @@ public static class SlopeCalibration
             int used = 0;
             for (int block = 0; block < blocks; block++)
             {
+                if (DateTime.UtcNow > deadline) return null;
                 int take = Math.Min(blockSize, reps - block * blockSize);
                 if (take <= 0) break;
                 var times = new List<double>(take);

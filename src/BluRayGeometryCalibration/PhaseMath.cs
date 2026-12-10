@@ -69,6 +69,32 @@ public static class PhaseMath
         return new(period, Math.Sqrt(ResultantSquared(timesNs, period)) / timesNs.Count);
     }
 
+    /// <summary>
+    /// Resolve a period-estimator lock onto a harmonic of the true revolution. A real
+    /// fundamental P0 has comparable coherence at P0, P0/2 ...; an alias at P0/k does not
+    /// necessarily have coherence at k*P0. Prefer the longest multiple whose coherence is
+    /// within 2 % of the candidate, up to the 120 ms limit.
+    /// </summary>
+    public static double ResolveFundamental(IReadOnlyList<double> timesNs, double periodNs)
+    {
+        if (!(periodNs > 0) || timesNs.Count < 8) return periodNs;
+        double best = periodNs;
+        double bestCoherence = Coherence(timesNs, periodNs);
+        // Only 2x: a narrow pulse can remain coherent at 8P and would run away.
+        for (int multiple = 2; multiple <= 2; multiple++)
+        {
+            double candidate = periodNs * multiple;
+            if (candidate > 120e6) break;
+            double coherence = Coherence(timesNs, candidate);
+            if (coherence >= bestCoherence * 0.98 && candidate > best)
+            {
+                best = candidate;
+                bestCoherence = coherence;
+            }
+        }
+        return best;
+    }
+
     public static double Coherence(IReadOnlyList<double> timesNs, double periodNs)
         => timesNs.Count == 0 ? 0 : Math.Sqrt(ResultantSquared(timesNs, periodNs)) / timesNs.Count;
 

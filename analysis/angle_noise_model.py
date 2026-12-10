@@ -35,6 +35,17 @@ def residuals(rows):
     design = np.column_stack([np.ones_like(x), x])
     weighted = design.T @ (w[:, None] * design)
     beta = np.linalg.solve(weighted, design.T @ (w * y))
+    # Huber IRLS so a single 0.3 mm point cannot dominate the summary RMS; the per-run
+    # calibrator already uses a robust fit, and this keeps the analysis consistent with it.
+    for _ in range(8):
+        residual = y - design @ beta
+        scale = 1.4826 * np.median(np.abs(residual - np.median(residual)))
+        scale = max(scale, 1e-9)
+        u = np.abs(residual) / scale
+        huber = np.where(u <= 1.345, 1.0, 1.345 / np.maximum(u, 1e-9))
+        robust_w = w * huber
+        weighted = design.T @ (robust_w[:, None] * design)
+        beta = np.linalg.solve(weighted, design.T @ (robust_w * y))
     # Convert the r^2 residual back to a radius residual.
     return r, (y - design @ beta) / (2 * r)
 

@@ -22,6 +22,7 @@ internal static class Program
                 "perioddiag" => PeriodDiag(args[1..]),
     "zones" => Zones(args[1..]),
     "harmonics" => Harmonics(args[1..]),
+    "angleprobe" => AngleProbe(args[1..]),
                 "analyze" => AnalyzeCommand(args[1..]),
                 "joint" => JointCommand(args[1..]),
                 "pipeline" => PipelineCommand(args[1..]),
@@ -56,6 +57,7 @@ internal static class Program
               bluray-geometry-calibration perioddiag --drive E: --lba-frac 0.05 --count 32 --reps 8
               bluray-geometry-calibration zones --drive E: [--samples 10] [--count 32] [--json zones.json]
               bluray-geometry-calibration harmonics --drive E: [--radii 26,29,32] [--count 64] [--json out.json]
+              bluray-geometry-calibration angleprobe --drive E: --lba-frac 0.61 [--angles 12] [--reps 4]
               bluray-geometry-calibration pipeline --drive E: --profile best [--dry-run]
               bluray-geometry-calibration info --drive E: [--json out.json]
               bluray-geometry-calibration analyze file.json... [--json out.json]
@@ -79,6 +81,9 @@ internal static class Program
               --angle-mode fixed|random|stratified  Angular sampling mode (default fixed)
               --angle-seed <n>     Seed for random/stratified angular sampling
               --period-prior <ms/mm> Constrain period estimates to this slope (e.g. 0.635)
+              --point-timeout <s>   Skip a point after this many seconds (0 = no limit)
+              --chunk-points <n>    Cool down after every n points
+              --cooldown <s>         Cool-down duration in seconds
               --delay-ms <ms>      Delay between points (default 0)
               --exclude-lba a-b    Skip this absolute LBA range (repeatable)
               --period-scale <f>   Scale the measured period (sensitivity test)
@@ -133,6 +138,9 @@ internal static class Program
     string angleMode = "fixed";
     int angleSeed = 0;
     double periodPrior = 0;
+    double pointTimeout = 0;
+    int chunkPoints = 0;
+    double cooldown = 0;
         double maxFraction = 0.92;
         bool cubic = false, quiet = false, strictScale = false;
         double expectInner = 24.0, expectOuter = 58.0, expectPitch = 0.32, scaleTolerance = 0.005;
@@ -147,6 +155,9 @@ internal static class Program
             case "--angle-mode" when i + 1 < args.Length: angleMode = args[++i]; break;
             case "--angle-seed" when i + 1 < args.Length: angleSeed = int.Parse(args[++i]); break;
             case "--period-prior" when i + 1 < args.Length: periodPrior = double.Parse(args[++i], CultureInfo.InvariantCulture); break;
+            case "--point-timeout" when i + 1 < args.Length: pointTimeout = double.Parse(args[++i], CultureInfo.InvariantCulture); break;
+            case "--chunk-points" when i + 1 < args.Length: chunkPoints = int.Parse(args[++i]); break;
+            case "--cooldown" when i + 1 < args.Length: cooldown = double.Parse(args[++i], CultureInfo.InvariantCulture); break;
                 case "--max-frac" when i + 1 < args.Length: maxFraction = double.Parse(args[++i]); break;
                 case "--json" when i + 1 < args.Length: json = args[++i]; break;
                 case "--csv" when i + 1 < args.Length: csv = args[++i]; break;
@@ -201,7 +212,8 @@ internal static class Program
             };
         }
         var result = SlopeCalibration.Run(reader, profile, points, angles, reps, maxFraction, delayMs, exclude, multiSpacing, log,
-                angleMode: angleMode, angleSeed: angleSeed, periodPriorMsPerMm: periodPrior);
+                angleMode: angleMode, angleSeed: angleSeed, periodPriorMsPerMm: periodPrior,
+                pointTimeoutSeconds: pointTimeout, chunkPoints: chunkPoints, cooldownSeconds: cooldown);
         if (cubic) result = SlopeCalibration.FitPoints(result.Points, profile, cubic: true);
         Print(result);
         var scaleCheck = ScaleCheck.Run(result, profile, expectInner, expectOuter, expectPitch, scaleTolerance);
@@ -385,6 +397,59 @@ internal static class Program
     }
 
 
+    private static int AngleProbe(string[] args)
+    {
+        string? drive = null;
+        double frac = 0.5;
+        uint absoluteLba = 0;
+        int angles = 12, reps = 4, timeoutSeconds = 5, spacing = 0;
+        bool useAbsolute = false;
+        for (int i = 0; i < args.Length; i++)
+        {
+            switch (args[i])
+            {
+                case "--drive" when i + 1 < args.Length: drive = args[++i]; break;
+                case "--lba-frac" when i + 1 < args.Length: frac = double.Parse(args[++i], CultureInfo.InvariantCulture); break;
+                case "--lba" when i + 1 < args.Length: { absoluteLba = uint.Parse(args[++i]); useAbsolute = true; break; }
+                case "--angles" when i + 1 < args.Length: angles = Math.Max(3, int.Parse(args[++i])); break;
+                case "--reps" when i + 1 < args.Length: reps = Math.Max(1, int.Parse(args[++i])); break;
+                case "--timeout" when i + 1 < args.Length: timeoutSeconds = int.Parse(args[++i]); break;
+                case "--spacing" when i + 1 < args.Length: spacing = int.Parse(args[++i]); break;
+                default: throw new ArgumentException($"unknown option '{args[i]}'");
+            }
+        }
+        if (drive is null) throw new ArgumentException("--drive is required");
+        SptiDrive.TimeoutSeconds = Math.Clamp(timeoutSeconds, 1, 120);
+        using var reader = SptiDrive.Open(drive);
+        var profile = DiscProfile.BluRay(reader.Capacity);
+        uint lba = useAbsolute ? absoluteLba : (uint)(profile.TotalSectors * frac);
+        lba = lba / 32 * 32;
+        double radius = Math.Sqrt(24 * 24 + 0.00032 * lba * 2.23997 / Math.PI);
+        double sectorsPerTurn = 2 * Math.PI * radius / (profile.SectorBits * profile.BitMm);
+        Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+            $"lba={lba} radius={radius:F3} mm turn={sectorsPerTurn:F1} sectors timeout={timeoutSeconds}s"));
+        Console.WriteLine("angleDeg,probeLba,success,attempts,medianMs");
+        for (int k = 0; k < angles; k++)
+        {
+            uint probe = lba + (uint)Math.Round(k * sectorsPerTurn / angles);
+            int ok = 0;
+            var durations = new List<double>();
+            for (int r = 0; r < reps; r++)
+            {
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                bool success = reader.TryRead(probe, out _, out _);
+                if (success && spacing > 0) success = reader.TryRead(probe + (uint)spacing, out _, out _);
+                watch.Stop();
+                if (success) { ok++; durations.Add(watch.Elapsed.TotalMilliseconds); }
+            }
+            durations.Sort();
+            double median = durations.Count == 0 ? double.NaN : durations[durations.Count / 2];
+            Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                $"{360.0 * k / angles:F1},{probe},{ok},{reps},{median:F2}"));
+        }
+        return 0;
+    }
+
     private static int Harmonics(string[] args)
     {
         string? drive = null, json = null;
@@ -516,6 +581,9 @@ internal static class Program
         bool dryRun = false;
         string? zoneMap = null;
         double periodPrior = 0;
+    double pointTimeout = 0;
+    int chunkPoints = 0;
+    double cooldown = 0;
         List<double>? states = null;
         for (int i = 0; i < args.Length; i++)
         {
@@ -528,6 +596,9 @@ internal static class Program
                 case "--dry-run": dryRun = true; break;
                 case "--zone-map" when i + 1 < args.Length: zoneMap = args[++i]; break;
                 case "--period-prior" when i + 1 < args.Length: periodPrior = double.Parse(args[++i], CultureInfo.InvariantCulture); break;
+            case "--point-timeout" when i + 1 < args.Length: pointTimeout = double.Parse(args[++i], CultureInfo.InvariantCulture); break;
+            case "--chunk-points" when i + 1 < args.Length: chunkPoints = int.Parse(args[++i]); break;
+            case "--cooldown" when i + 1 < args.Length: cooldown = double.Parse(args[++i], CultureInfo.InvariantCulture); break;
                 case "--period-states" when i + 1 < args.Length:
                     states = args[++i].Split(',').Select(v => double.Parse(v, CultureInfo.InvariantCulture)).ToList();
                     break;
