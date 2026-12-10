@@ -8,6 +8,7 @@ public readonly record struct CalibrationPoint(uint Lba, double RadiusMm, double
     public double PeriodMs { get; init; }
     public int UsableAngles { get; init; }
     public int DroppedAngles { get; init; }
+    public double ElapsedMs { get; init; }
 }
 
 /// <summary>Result of a slope calibration, optionally with cubic pitch coefficients.</summary>
@@ -84,6 +85,7 @@ public static class SlopeCalibration
         foreach (int i in order)
         {
             cancel.ThrowIfCancellationRequested();
+            var pointWatch = System.Diagnostics.Stopwatch.StartNew();
             if (chunkPoints > 0 && processed > 0 && processed % chunkPoints == 0 && cooldownSeconds > 0)
             {
                 log?.Invoke($"cooldown {cooldownSeconds:F0} s after {processed} points");
@@ -154,6 +156,7 @@ public static class SlopeCalibration
                 PeriodMs = periods[periods.Count / 2],
                 UsableAngles = radii.Count,
                 DroppedAngles = angles * spacings.Count - radii.Count,
+                ElapsedMs = pointWatch.Elapsed.TotalMilliseconds,
             });
             log?.Invoke($"{pointsOut.Count}/{points} LBA {lba} r {weighted:F4} mm " +
                         $"angles {radii.Count} spread {radii.Max(v => v.Radius) - radii.Min(v => v.Radius):F3} mm");
