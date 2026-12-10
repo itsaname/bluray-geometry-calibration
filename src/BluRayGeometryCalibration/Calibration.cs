@@ -146,6 +146,29 @@ public static class SlopeCalibration
                 log?.Invoke($"skip LBA {lba}: {radii.Count} usable angles");
                 continue;
             }
+            // Period consensus across all angles and spacings. A bimodal distribution means
+            // at least one spacing locked an alias; keep the cluster carrying the most weight
+            // rather than averaging two incompatible periods.
+            if (radii.Count >= 4)
+            {
+                var orderPeriod = Enumerable.Range(0, periods.Count).OrderBy(i => periods[i]).ToArray();
+                var clusters = new List<List<int>>();
+                foreach (int idx in orderPeriod)
+                {
+                    if (clusters.Count == 0 || Math.Abs(periods[idx] - periods[clusters[^1][0]]) > 0.005 * periods[clusters[^1][0]])
+                        clusters.Add(new List<int>());
+                    clusters[^1].Add(idx);
+                }
+                var bestCluster = clusters.OrderByDescending(c => c.Sum(i => radii[i].Weight)).First();
+                if (bestCluster.Count >= 3 && bestCluster.Count < radii.Count)
+                {
+                    var oldRadii = radii;
+                    var oldPeriods = periods;
+                    radii = bestCluster.Select(i => oldRadii[i]).ToList();
+                    periods = bestCluster.Select(i => oldPeriods[i]).ToList();
+                    log?.Invoke($"period consensus kept {radii.Count} of {bestCluster.Count + (periods.Count - bestCluster.Count)}");
+                }
+            }
             double weightR = radii.Sum(v => v.Weight);
             double weighted = radii.Sum(v => v.Radius * v.Weight) / weightR;
             // The global fit regresses r^2, so sigma_y = 2r*sigma_r and w_y = w_r/(4r^2).
