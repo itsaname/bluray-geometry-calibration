@@ -100,7 +100,7 @@ sectors converts completion-time differences into an angle, and hence into a rad
 
 - `calibrate --multi-spacing` combines 32/64/96-sector spacings by Fisher weight (1.0-1.25x information).
 - `joint a.json b.json ...` fits one spiral across sessions with per-session scale/offset.
-- `band --period-at-start --period-slope 0.635` measures the period with `perioddiag` at each actual band start and extrapolates it with radius; this is the recommended 2x CLV setup. `--period-states` (measured in the same mode) or `--period-auto` enables switching-state tracking across speed changes. Do not reuse a `11.904,9.011` state list across modes.
+- `band --period-at-start --period-slope 0.635` measures the period with `perioddiag` at each actual band start and extrapolates it with radius; this is the recommended 2x CLV setup. `band --radius-model cal.json` uses the linear inner/outer from a calibration instead of the nominal 24/58 model. `--period-states` (measured in the same mode) or `--period-auto` enables switching-state tracking across speed changes. Do not reuse a `11.904,9.011` state list across modes.
 - `fit --profile-monotone` gives a shape-constrained pitch profile; `fit --bootstrap 200` and `fit --profile-likelihood` give honest CIs.
 - Information bound and validation: `analysis/timing-information.md`, `analysis/advanced-algorithms.md`.
 - Scale consistency: `calibrate --expect-inner 24 --expect-outer 58 --expect-pitch 0.32 --scale-tolerance 0.005` reports whether the measured geometry matches the format nominals (capacity is the declared profile, not a measurement); `--strict-scale` exits 6 on failure. This is a format check, not an absolute scale proof.
@@ -261,6 +261,12 @@ Options:
 --angles <n>       angular positions averaged per radius (default 6)
 --reps <n>         read pairs per block (default 16)
 --max-frac <f>     fraction of the disc to measure (default 0.92)
+--min-frac <f>     first fraction (default 0.02)
+--point-timeout <s> skip a point after this many seconds
+--chunk-points <n>  cool down after every n points
+--cooldown <s>      cool-down duration
+--allow-period-recovery  allow >2P period recovery (diagnostic; off by default)
+--speed <kbps>     SET CD SPEED before measuring (BD-RE: 9000 = 2x CLV)
 --cubic            also fit cubic pitch coefficients (experimental)
 --json <file>      full result as JSON (geometry + measured points)
 --csv <file>       measured points as CSV
