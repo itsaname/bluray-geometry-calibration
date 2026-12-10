@@ -60,7 +60,7 @@ inner=23.9885 mm outer=58.0040 mm pitch=0.3201 um rms=0.0212 mm points=59 suspec
 
 - `calibrate --multi-spacing`：按 Fisher 权重组合 32/64/96 扇区间隔（信息量 1.0–1.25×）；
 - `joint a.json b.json ...`：跨会话联合拟合同一条螺旋，每会话独立 scale/offset；
-- `band` 用逐区间整数展开 + 有效性门；`--period-states`（必须在同一模式下测量）或 `--period-auto` 启用跨转速状态的切换跟踪；不要跨模式复用 `11.904,9.011` 状态表。
+- `band --period-at-start --period-slope 0.635` 在每个 band 实际起始 LBA 用 `perioddiag` 测周期，再按半径外推；这是 2× CLV 的推荐设置。`--period-states`（必须在同一模式下测量）或 `--period-auto` 启用跨转速状态的切换跟踪；不要跨模式复用 `11.904,9.011` 状态表。
 - `fit --profile-monotone` 输出单调形状约束的 pitch 剖面；`fit --bootstrap 200` / `--profile-likelihood` 给诚实 CI；
 - 信息上限与验证见 `analysis/timing-information.md`、`analysis/advanced-algorithms.md`。
 - 尺度一致性：`calibrate --expect-inner 24 --expect-outer 58 --expect-pitch 0.32 --scale-tolerance 0.005` 报告实测几何与格式标称值的偏差；`--strict-scale` 失败时退出 6。这是格式一致性检查，不是绝对尺度证明。

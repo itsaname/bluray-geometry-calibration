@@ -100,7 +100,7 @@ sectors converts completion-time differences into an angle, and hence into a rad
 
 - `calibrate --multi-spacing` combines 32/64/96-sector spacings by Fisher weight (1.0-1.25x information).
 - `joint a.json b.json ...` fits one spiral across sessions with per-session scale/offset.
-- `band` uses per-interval integer unwrapping with validity gates; `--period-states` (measured in the same mode) or `--period-auto` enables switching-state tracking across speed changes. Do not reuse a `11.904,9.011` state list across modes.
+- `band --period-at-start --period-slope 0.635` measures the period with `perioddiag` at each actual band start and extrapolates it with radius; this is the recommended 2x CLV setup. `--period-states` (measured in the same mode) or `--period-auto` enables switching-state tracking across speed changes. Do not reuse a `11.904,9.011` state list across modes.
 - `fit --profile-monotone` gives a shape-constrained pitch profile; `fit --bootstrap 200` and `fit --profile-likelihood` give honest CIs.
 - Information bound and validation: `analysis/timing-information.md`, `analysis/advanced-algorithms.md`.
 - Scale consistency: `calibrate --expect-inner 24 --expect-outer 58 --expect-pitch 0.32 --scale-tolerance 0.005` reports whether the measured geometry matches the format nominals (capacity is the declared profile, not a measurement); `--strict-scale` exits 6 on failure. This is a format check, not an absolute scale proof.
