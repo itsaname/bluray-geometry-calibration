@@ -47,8 +47,10 @@ Accept: joint scale spread <=0.05 %, geometric result consistent with both sessi
 
 ### 2. Band
 
-Four 100k-sector bands (fast: three, research: six), chunk 64, 5-45 % (research 5-75 %). State-aware unwrap; validity gates reject period
-drift, bad radius, excessive switches or repaired intervals.
+Four 100k-sector bands (fast: three, research: six), chunk 64, 5-45% (research 5-75%).
+For BD-RE 2x CLV use `--period-at-start --period-slope 0.635`: the period is measured
+with `perioddiag` at the actual band start and extrapolated with radius. State-aware
+unwrap remains available for genuine speed switching.
 
 Accept: residual <=0.5 turn, max |radius delta| <=0.05 mm, no more than two rejected bands.
 If more are rejected, inspect whether the supply period was measured at the band start in the

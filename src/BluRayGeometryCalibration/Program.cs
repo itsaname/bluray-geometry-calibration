@@ -89,7 +89,9 @@ internal static class Program
               --period-scale <f>   Scale the measured period (sensitivity test)
               --fixed-period-ms <x> Use this period and skip re-estimation (controlled test)
               --period-states <a,b> Period states in ms; enables switching-state unwrap
-              --period-auto          Multi-pass (3) period-state discovery from probes + band residuals
+              --period-auto          Multi-pass (3) period-state discovery
+              --period-at-start     Measure period at each band start with perioddiag
+              --period-slope <ms/mm> Extrapolate start period with radius (CLV: 0.635)
               --cubic-model <file> Use the cubic fit from a calibration JSON as radius model
               --label <text>       Session/media label used by analyze
               --json <file>        Full result as JSON
@@ -761,6 +763,8 @@ internal static class Program
         double? fixedPeriodMs = null;
         List<double>? periodStates = null;
         bool periodAuto = false;
+    bool periodAtStart = false;
+    double periodSlope = 0;
         string? cubicModel = null;
         var bandExclude = new List<(uint Start, uint End)>();
         double start = 0.02, end = 0.92;
@@ -788,6 +792,8 @@ internal static class Program
                 case "--cubic-model" when i + 1 < args.Length: cubicModel = args[++i]; break;
                 case "--fixed-period-ms" when i + 1 < args.Length: fixedPeriodMs = double.Parse(args[++i]); break;
                 case "--period-auto": periodAuto = true; break;
+                case "--period-at-start": periodAtStart = true; break;
+                case "--period-slope" when i + 1 < args.Length: periodSlope = double.Parse(args[++i], CultureInfo.InvariantCulture); break;
                 case "--period-states" when i + 1 < args.Length:
                     periodStates = args[++i].Split(',').Select(v => double.Parse(v, CultureInfo.InvariantCulture)).ToList();
                     break;
@@ -820,7 +826,7 @@ internal static class Program
             radiusModel = lba => spiral.RadiusAtArcLength(Math.Min(spiral.TrackLengthMm, lba * sectorArc));
             Console.WriteLine($"using cubic model: ri={ci:F4} ro={co:F4} c=({c1:E2},{c2:E2},{c3:E2})");
         }
-        var result = BandScan.Run(reader, profile, bands, length, chunk, start, end, speed, label, gapMs, innerMm, outerMm, periodScale, radiusModel, fixedPeriodMs, periodStates, periodAuto, bandExclude,
+        var result = BandScan.Run(reader, profile, bands, length, chunk, start, end, speed, label, gapMs, innerMm, outerMm, periodScale, radiusModel, fixedPeriodMs, periodStates, periodAuto, periodAtStart, periodSlope, bandExclude,
             line => Console.WriteLine("  " + line));
         Console.WriteLine($"bands={result.Bands.Count} rejected={result.RejectedBands} " +
                           $"meanResidual={result.MeanResidualTurns:F4} turns " +

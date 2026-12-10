@@ -34,6 +34,7 @@ public static class BandScan
         double innerMm = 24.0, double outerMm = 58.0,
         double periodScale = 1.0, Func<double, double>? radiusModel = null, double? fixedPeriodMs = null,
         IReadOnlyList<double>? periodStatesMs = null, bool periodAuto = false,
+        bool periodAtStart = false, double periodSlopeMsPerMm = 0,
         IReadOnlyList<(uint Start, uint End)>? exclude = null,
         Action<string>? log = null, CancellationToken cancel = default)
     {
@@ -74,7 +75,37 @@ public static class BandScan
             Func<double, double> periodAt;
             double fitRmsPercent, tStart, tEnd;
             IReadOnlyList<double>? activeStatesMs = periodStatesMs;
-            if (fixedPeriodMs is { } fixedPeriod)
+            if (periodAtStart)
+            {
+                // Measure period at the actual band start (and end when possible) instead of
+                // assuming a global state. This avoids the start-frac vs radius mismatch that
+                // made fixed-period bands fail.
+                double expected = 0.635 * RadiusAt(start);
+                PeriodDiagnostics.Probe startProbe = default;
+                for (int attempt = 0; attempt < 3; attempt++)
+                {
+                    var probe = PeriodDiagnostics.Run(drive, profile, start, 64, gapMs: 4, cancel: cancel, expectedPeriodMs: expected);
+                    if (probe.Coherence > startProbe.Coherence) startProbe = probe;
+                    if (startProbe.Coherence >= 0.95) break;
+                }
+                log?.Invoke($"band {b}: start probe period={startProbe.FullPeriodMs:F4} ms coherence={startProbe.Coherence:F3} samples={startProbe.Samples}");
+                if (!double.IsFinite(startProbe.FullPeriodMs) || startProbe.Coherence < 0.90)
+                {
+                    rejected.Add($"band {b}: start period unavailable");
+                    log?.Invoke($"band {b}: start period unavailable, skipped");
+                    continue;
+                }
+                double startMs = startProbe.FullPeriodMs;
+                double startRadius = RadiusAt(start);
+                // CLV: T grows with radius. A caller-supplied slope (ms/mm) extrapolates from
+                // the measured start period without relying on a second, noisier probe.
+                periodAt = lba => (startMs + periodSlopeMsPerMm * (RadiusAt(lba) - startRadius)) * 1e6;
+                fitRmsPercent = 0;
+                tStart = startMs * 1e6;
+                tEnd = (startMs + periodSlopeMsPerMm * (RadiusAt(end) - startRadius)) * 1e6;
+                observedPeriodsMs.Add(startMs);
+            }
+            else if (fixedPeriodMs is { } fixedPeriod)
             {
                 // Controlled experiment: use a caller-supplied period and do NOT re-estimate it.
                 double fixedNs = fixedPeriod * 1e6;
@@ -153,7 +184,7 @@ public static class BandScan
             // and the scan. A period change during the scan biases every interval, so a band is
             // only accepted when the end period matches the start fit.
             double? endPeriodMs = null, periodDriftPercent = null;
-            if (fixedPeriodMs is null && periodStatesMs is null)
+            if (!periodAtStart && fixedPeriodMs is null && periodStatesMs is null)
             {
                 uint endProbe = end > profile.AlignSectors * 2
                     ? Math.Max(start, (end - profile.AlignSectors * 2) / 32 * 32) : start;
