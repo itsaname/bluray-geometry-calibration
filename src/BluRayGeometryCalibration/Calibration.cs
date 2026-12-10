@@ -67,7 +67,8 @@ public static class SlopeCalibration
         bool multiSpacing = false,
         Action<string>? log = null, CancellationToken cancel = default,
         string angleMode = "fixed", int angleSeed = 0, double periodPriorMsPerMm = 0,
-        double pointTimeoutSeconds = 0, int chunkPoints = 0, double cooldownSeconds = 0)
+        double pointTimeoutSeconds = 0, int chunkPoints = 0, double cooldownSeconds = 0,
+        double minFraction = 0.02)
     {
         ArgumentNullException.ThrowIfNull(drive);
         if (drive.Capacity == 0) throw new InvalidOperationException("No readable media.");
@@ -90,7 +91,7 @@ public static class SlopeCalibration
             }
             processed++;
             if (delayMs > 0) Thread.Sleep(delayMs);
-            double frac = 0.02 + (maxFraction - 0.02) * i / Math.Max(1, points - 1);
+            double frac = minFraction + (maxFraction - minFraction) * i / Math.Max(1, points - 1);
             double rNominal = Math.Sqrt(24.0 * 24.0 + (58.0 * 58.0 - 24.0 * 24.0) * frac);
             // One cluster gives ~170 deg at the inner radius but only ~100 deg mid-disc;
             // two clusters exceed the 175 deg gate below 47 mm and give 141-175 deg above it.

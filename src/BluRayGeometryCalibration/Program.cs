@@ -138,6 +138,7 @@ internal static class Program
     string angleMode = "fixed";
     int angleSeed = 0;
     double periodPrior = 0;
+    double minFrac = 0.02;
     double pointTimeout = 0;
     int chunkPoints = 0;
     double cooldown = 0;
@@ -155,6 +156,7 @@ internal static class Program
             case "--angle-mode" when i + 1 < args.Length: angleMode = args[++i]; break;
             case "--angle-seed" when i + 1 < args.Length: angleSeed = int.Parse(args[++i]); break;
             case "--period-prior" when i + 1 < args.Length: periodPrior = double.Parse(args[++i], CultureInfo.InvariantCulture); break;
+            case "--min-frac" when i + 1 < args.Length: minFrac = double.Parse(args[++i], CultureInfo.InvariantCulture); break;
             case "--point-timeout" when i + 1 < args.Length: pointTimeout = double.Parse(args[++i], CultureInfo.InvariantCulture); break;
             case "--chunk-points" when i + 1 < args.Length: chunkPoints = int.Parse(args[++i]); break;
             case "--cooldown" when i + 1 < args.Length: cooldown = double.Parse(args[++i], CultureInfo.InvariantCulture); break;
@@ -212,7 +214,7 @@ internal static class Program
             };
         }
         var result = SlopeCalibration.Run(reader, profile, points, angles, reps, maxFraction, delayMs, exclude, multiSpacing, log,
-                angleMode: angleMode, angleSeed: angleSeed, periodPriorMsPerMm: periodPrior,
+                angleMode: angleMode, angleSeed: angleSeed, periodPriorMsPerMm: periodPrior, minFraction: minFrac,
                 pointTimeoutSeconds: pointTimeout, chunkPoints: chunkPoints, cooldownSeconds: cooldown);
         if (cubic) result = SlopeCalibration.FitPoints(result.Points, profile, cubic: true);
         Print(result);
@@ -581,6 +583,7 @@ internal static class Program
         bool dryRun = false;
         string? zoneMap = null;
         double periodPrior = 0;
+    double minFrac = 0.02;
     double pointTimeout = 0;
     int chunkPoints = 0;
     double cooldown = 0;
@@ -596,6 +599,7 @@ internal static class Program
                 case "--dry-run": dryRun = true; break;
                 case "--zone-map" when i + 1 < args.Length: zoneMap = args[++i]; break;
                 case "--period-prior" when i + 1 < args.Length: periodPrior = double.Parse(args[++i], CultureInfo.InvariantCulture); break;
+            case "--min-frac" when i + 1 < args.Length: minFrac = double.Parse(args[++i], CultureInfo.InvariantCulture); break;
             case "--point-timeout" when i + 1 < args.Length: pointTimeout = double.Parse(args[++i], CultureInfo.InvariantCulture); break;
             case "--chunk-points" when i + 1 < args.Length: chunkPoints = int.Parse(args[++i]); break;
             case "--cooldown" when i + 1 < args.Length: cooldown = double.Parse(args[++i], CultureInfo.InvariantCulture); break;
