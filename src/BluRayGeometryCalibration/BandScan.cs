@@ -418,6 +418,7 @@ public static class BandScan
         var fit = PhaseMath.EstimatePeriod(times, 2e6, 120e6);
         if (fit.Coherence < 0.90 || !double.IsFinite(fit.PeriodNs)) return null;
         double chosen = SlopeCalibration.ChoosePeriod(fit.PeriodNs, fit.Coherence, times, diffs, expectedTheta);
+        if (!double.IsFinite(chosen)) return null;
         // Refine T from the paired phase differences: dt/T = k + theta/2pi, so each pair gives
         // an independent estimate once k is fixed by the chosen period. The median is robust to
         // a wrong k on a few pairs and removes the periodogram's 0.1-0.5 % bin bias.

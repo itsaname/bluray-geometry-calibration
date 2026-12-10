@@ -93,6 +93,7 @@ internal static class Program
               --period-at-start     Measure period at each band start with perioddiag
               --period-slope <ms/mm> Extrapolate start period with radius (CLV: 0.635)
               --cubic-model <file> Use the cubic fit from a calibration JSON as radius model
+              --radius-model <file> Use linear inner/outer from a calibration JSON as radius model
               --label <text>       Session/media label used by analyze
               --json <file>        Full result as JSON
               --csv <file>         Per-band CSV
@@ -141,6 +142,7 @@ internal static class Program
     int angleSeed = 0;
     double periodPrior = 0;
     double minFrac = 0.02;
+    bool allowPeriodRecovery = false;
     double pointTimeout = 0;
     int chunkPoints = 0;
     double cooldown = 0;
@@ -159,6 +161,7 @@ internal static class Program
             case "--angle-seed" when i + 1 < args.Length: angleSeed = int.Parse(args[++i]); break;
             case "--period-prior" when i + 1 < args.Length: periodPrior = double.Parse(args[++i], CultureInfo.InvariantCulture); break;
             case "--min-frac" when i + 1 < args.Length: minFrac = double.Parse(args[++i], CultureInfo.InvariantCulture); break;
+            case "--allow-period-recovery": allowPeriodRecovery = true; break;
             case "--point-timeout" when i + 1 < args.Length: pointTimeout = double.Parse(args[++i], CultureInfo.InvariantCulture); break;
             case "--chunk-points" when i + 1 < args.Length: chunkPoints = int.Parse(args[++i]); break;
             case "--cooldown" when i + 1 < args.Length: cooldown = double.Parse(args[++i], CultureInfo.InvariantCulture); break;
@@ -216,7 +219,7 @@ internal static class Program
             };
         }
         var result = SlopeCalibration.Run(reader, profile, points, angles, reps, maxFraction, delayMs, exclude, multiSpacing, log,
-                angleMode: angleMode, angleSeed: angleSeed, periodPriorMsPerMm: periodPrior, minFraction: minFrac,
+                angleMode: angleMode, angleSeed: angleSeed, periodPriorMsPerMm: periodPrior, minFraction: minFrac, allowPeriodRecovery: allowPeriodRecovery,
                 pointTimeoutSeconds: pointTimeout, chunkPoints: chunkPoints, cooldownSeconds: cooldown);
         if (cubic) result = SlopeCalibration.FitPoints(result.Points, profile, cubic: true);
         Print(result);
@@ -766,6 +769,7 @@ internal static class Program
     bool periodAtStart = false;
     double periodSlope = 0;
         string? cubicModel = null;
+    string? radiusModelPath = null;
         var bandExclude = new List<(uint Start, uint End)>();
         double start = 0.02, end = 0.92;
         for (int i = 0; i < args.Length; i++)
@@ -790,6 +794,7 @@ internal static class Program
                 case "--outer" when i + 1 < args.Length: outerMm = double.Parse(args[++i]); break;
                 case "--period-scale" when i + 1 < args.Length: periodScale = double.Parse(args[++i]); break;
                 case "--cubic-model" when i + 1 < args.Length: cubicModel = args[++i]; break;
+                case "--radius-model" when i + 1 < args.Length: radiusModelPath = args[++i]; break;
                 case "--fixed-period-ms" when i + 1 < args.Length: fixedPeriodMs = double.Parse(args[++i]); break;
                 case "--period-auto": periodAuto = true; break;
                 case "--period-at-start": periodAtStart = true; break;
@@ -809,7 +814,18 @@ internal static class Program
             Console.Error.WriteLine($"warning: SET CD SPEED {speed} kB/s failed (status {reader.LastStatus})");
         var profile = DiscProfile.BluRay(reader.Capacity);
         Func<double, double>? radiusModel = null;
-        if (cubicModel is not null)
+        if (radiusModelPath is not null)
+        {
+            using var modelDoc = JsonDocument.Parse(File.ReadAllText(radiusModelPath));
+            var root = modelDoc.RootElement;
+            double ri = root.GetProperty("innerRadiusMm").GetDouble();
+            double ro = root.GetProperty("outerRadiusMm").GetDouble();
+            double sectorArc = profile.SectorBits * profile.BitMm;
+            var spiral = SpiralGeometry.Create(ri, ro, profile.TotalSectors * sectorArc, 0, 0, 0);
+            radiusModel = lba => spiral.RadiusAtArcLength(Math.Min(spiral.TrackLengthMm, lba * sectorArc));
+            Console.WriteLine($"using radius model: ri={ri:F4} ro={ro:F4}");
+        }
+        else if (cubicModel is not null)
         {
             using var document = JsonDocument.Parse(File.ReadAllText(cubicModel));
             var c = document.RootElement.GetProperty("cubic");

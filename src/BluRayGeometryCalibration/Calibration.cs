@@ -69,7 +69,7 @@ public static class SlopeCalibration
         Action<string>? log = null, CancellationToken cancel = default,
         string angleMode = "fixed", int angleSeed = 0, double periodPriorMsPerMm = 0,
         double pointTimeoutSeconds = 0, int chunkPoints = 0, double cooldownSeconds = 0,
-        double minFraction = 0.02)
+        double minFraction = 0.02, bool allowPeriodRecovery = false)
     {
         ArgumentNullException.ThrowIfNull(drive);
         if (drive.Capacity == 0) throw new InvalidOperationException("No readable media.");
@@ -127,7 +127,7 @@ public static class SlopeCalibration
                     double periodPriorMs = periodPriorMsPerMm > 0
                         ? periodPriorMsPerMm * rNominal : 0;
                     var measured = Measure(drive, probe, probe + spacing, reps, expectedThetaRad, cancel, periodPriorMs,
-                        pointTimeoutSeconds);
+                        pointTimeoutSeconds, allowPeriodRecovery);
                     if (measured is null) continue;
                     var (phase, sigma, coherence, periodMs) = measured.Value;
                     if (phase < 8 || phase > 175) continue;
@@ -271,7 +271,8 @@ public static class SlopeCalibration
 
     private static (double Phase, double Sigma, double Coherence, double PeriodMs)? Measure(
         ITimedReadDrive drive, uint first, uint second, int reps, double expectedThetaRad,
-        CancellationToken cancel, double periodPriorMs = 0, double pointTimeoutSeconds = 0)
+        CancellationToken cancel, double periodPriorMs = 0, double pointTimeoutSeconds = 0,
+        bool allowPeriodRecovery = false)
     {
         var deadline = pointTimeoutSeconds > 0
             ? DateTime.UtcNow.AddSeconds(pointTimeoutSeconds) : DateTime.MaxValue;
@@ -306,7 +307,8 @@ public static class SlopeCalibration
                     periodPriorMs > 0 ? periodPriorMs * 1e6 : 0);
                 if (period.Coherence < 0.90 || !double.IsFinite(period.PeriodNs)) continue;
                 double chosenPeriod = ChoosePeriod(period.PeriodNs, period.Coherence,
-                    times, diffs, expectedThetaRad);
+                    times, diffs, expectedThetaRad, allowRecovery: allowPeriodRecovery, log: null);
+                if (!double.IsFinite(chosenPeriod)) continue;
                 var blockPhases = diffs.Select(d => PhaseMath.PhaseDeg(d, chosenPeriod)).ToList();
                 var blockStats = PhaseMath.Stats(blockPhases);
                 if (blockStats.Coherence < 0.90) continue;
@@ -334,23 +336,25 @@ public static class SlopeCalibration
     /// so the candidate whose diff phases best match the nominal theta wins.
     /// </summary>
     public static double ChoosePeriod(double periodNs, double coherence,
-        IReadOnlyList<double> times, IReadOnlyList<double> diffs, double expectedThetaRad)
+        IReadOnlyList<double> times, IReadOnlyList<double> diffs, double expectedThetaRad,
+        bool allowRecovery = false, Action<string>? log = null)
     {
-        double chosen = periodNs;
-        if (expectedThetaRad <= 1e-6 || diffs.Count < 6) return chosen;
+        if (expectedThetaRad <= 1e-6 || diffs.Count < 6) return double.NaN;
         double target = expectedThetaRad / (2 * Math.PI);
-        double bestDistance = double.MaxValue;
-        double bestCandidate = periodNs;
-        double longestWithinTolerance = 0;
+        double bestNormalDistance = double.MaxValue;
+        double bestNormal = double.NaN;
+        double bestRecoveryDistance = double.MaxValue;
+        double bestRecovery = double.NaN;
+        double bestRecoveryCoherence = 0;
+        double shortestCoherent = double.MaxValue;
         for (int multiple = 1; multiple <= 8; multiple++)
         {
             foreach (double candidate in new[] { periodNs * multiple, periodNs / multiple })
             {
                 if (candidate is < 2e6 or > 120e6) continue;
-                // Do NOT require the candidate to match the periodogram coherence: a
-                // subharmonic can have high coherence and would win. The completion-time
-                // difference is the physical constraint, so score only its phase target.
-                if (PhaseMath.Coherence(times, candidate) < 0.5) continue;
+                double candidateCoherence = PhaseMath.Coherence(times, candidate);
+                if (candidateCoherence < 0.5) continue;
+                shortestCoherent = Math.Min(shortestCoherent, candidate);
                 double re = 0, im = 0;
                 foreach (double diff in diffs)
                 {
@@ -364,13 +368,36 @@ public static class SlopeCalibration
                 if (meanFraction < 0) meanFraction += 1;
                 double distance = Math.Abs(meanFraction - target);
                 distance = Math.Min(distance, 1 - distance);
-                if (distance < bestDistance) { bestDistance = distance; bestCandidate = candidate; }
-                if (distance <= 0.02) longestWithinTolerance = Math.Max(longestWithinTolerance, candidate);
+                bool recovery = candidate > 2 * periodNs;
+                if (!recovery && distance <= 0.02)
+                {
+                    // Among normal candidates prefer the smallest phase distance; on a tie
+                    // prefer the shorter period, because a narrow pulse can also fold at 2P.
+                    if (distance < bestNormalDistance - 1e-12 ||
+                        (Math.Abs(distance - bestNormalDistance) <= 1e-12 && candidate < bestNormal))
+                    {
+                        bestNormalDistance = distance;
+                        bestNormal = candidate;
+                    }
+                }
+                else if (allowRecovery && recovery && distance <= 0.01 && candidateCoherence > bestRecoveryCoherence)
+                {
+                    bestRecoveryDistance = distance;
+                    bestRecovery = candidate;
+                    bestRecoveryCoherence = candidateCoherence;
+                }
             }
         }
-        // Explicit precedence: the longest phase-consistent candidate wins; if none is
-        // within 5 degrees, fall back to the closest phase match.
-        return longestWithinTolerance > 0 ? longestWithinTolerance : bestCandidate;
+        if (double.IsFinite(bestNormal)) return bestNormal;
+        if (double.IsFinite(bestRecovery))
+        {
+            log?.Invoke(string.Create(CultureInfo.InvariantCulture,
+                $"period recovery {bestRecovery / 1e6:F4} ms (base {periodNs / 1e6:F4}, distance {bestRecoveryDistance:F4} cycle)"));
+            return bestRecovery;
+        }
+        log?.Invoke(string.Create(CultureInfo.InvariantCulture,
+            $"period alias rejected (base {periodNs / 1e6:F4} ms, shortest coherent {shortestCoherent / 1e6:F4})"));
+        return double.NaN;
     }
 
     private sealed record FitStats(double A, double B, double RmsMm, double[] Residuals,

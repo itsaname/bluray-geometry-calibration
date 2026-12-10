@@ -43,8 +43,11 @@ public static class SelfTest
             .Select(k => (expectedTheta / (2 * Math.PI) + k) * 10_000_000).ToList();
         var alias = PhaseMath.EstimatePeriod(aliasTimes, 2e6, 120e6);
         double resolved = SlopeCalibration.ChoosePeriod(alias.PeriodNs, alias.Coherence,
+            aliasTimes, aliasDiffs, expectedTheta, allowRecovery: true);
+        Check("period alias resolved with recovery", Math.Abs(resolved - 10_000_000) / 10_000_000 < 0.02);
+        double strict = SlopeCalibration.ChoosePeriod(alias.PeriodNs, alias.Coherence,
             aliasTimes, aliasDiffs, expectedTheta);
-        Check("period alias resolved", Math.Abs(resolved - 10_000_000) / 10_000_000 < 0.02);
+        Check("period 5x rejected without recovery", double.IsNaN(strict));
 
         // Same alias at a fast-drive period (5.1 ms, samples every 10.2 ms).
         var fastTimes = Enumerable.Range(0, 12).Select(k => 500_000_000.0 + k * 10_200_000).ToList();
