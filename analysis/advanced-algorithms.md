@@ -1,5 +1,10 @@
 # 只用烧录器 + 光盘：已实现的最优算法
 
+> **Historical analysis (pre-2026-12-10 audit).** Results and RMS definitions in this
+> note predate the controlled 2x CLV / paired-mode audit. Do not quote a single RMS
+> without checking weighting and speed mode; see `docs/AUDIT-2026-12-10.md`.
+
+
 本页对应 `analysis/timing-information.md` 的路线，全部离线/仅 SPTI 读时序，不依赖照片、DIS 会话或额外硬件。
 
 ## 1. 多间距 Fisher 设计

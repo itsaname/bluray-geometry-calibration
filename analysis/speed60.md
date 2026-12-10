@@ -1,5 +1,10 @@
 # 60×12 双速重复（统计修订版）
 
+> **Historical analysis (pre-2026-12-10 audit).** Results and RMS definitions in this
+> note predate the controlled 2x CLV / paired-mode audit. Do not quote a single RMS
+> without checking weighting and speed mode; see `docs/AUDIT-2026-12-10.md`.
+
+
 参考：43614 **23.987216 / 57.988779 mm**。同一 B 盘，60 点 × 12 角度。
 
 | 运行 | inner (mm) | outer (mm) | inner 误差 (µm) | outer 误差 (µm) | RMS | SE inner/outer (µm) |

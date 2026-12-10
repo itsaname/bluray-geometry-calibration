@@ -1,5 +1,10 @@
 # 固定 N 矩阵：60/120 × 3（全新盘）
 
+> **Historical analysis (pre-2026-12-10 audit).** Results and RMS definitions in this
+> note predate the controlled 2x CLV / paired-mode audit. Do not quote a single RMS
+> without checking weighting and speed mode; see `docs/AUDIT-2026-12-10.md`.
+
+
 同一张全新 Verbatim BD-RE 43614，逐次单独运行，之间清理进程；`--delay-ms 20 --scsi-timeout 5`。
 参考值 **23.987216 / 57.988779 mm**。
 

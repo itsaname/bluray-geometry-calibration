@@ -34,3 +34,5 @@ Consequence: timing alone cannot separate:
 The `scale` check in `fit` compares inner/outer/pitch consistency, not absolute truth, so it can only report "consistent with nominal within 0.5 %", not "absolute scale verified".
 
 To resolve it one needs an independent absolute reference (e.g. a known-pitch disc, a metrology-standard BD, or a drives's documented linear velocity), not more timing points.
+
+> Current audit: `docs/AUDIT-2026-12-10.md`.

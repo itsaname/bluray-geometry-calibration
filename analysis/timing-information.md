@@ -1,5 +1,10 @@
 # 读时序的信息极限（只用烧录器 + 光盘）
 
+> **Historical analysis (pre-2026-12-10 audit).** Results and RMS definitions in this
+> note predate the controlled 2x CLV / paired-mode audit. Do not quote a single RMS
+> without checking weighting and speed mode; see `docs/AUDIT-2026-12-10.md`.
+
+
 ## 1. 模型
 
 对间隔 `D` 个扇区的两个 LBA，完成时间差给出相位角

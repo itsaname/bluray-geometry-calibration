@@ -60,3 +60,5 @@ changes the radial mapping of the fundamental, not the harmonic comb.
 Conclusion: use high harmonics for fundamental-period validation and pulse-shape
 diagnostics; do not expect them to improve `c3`. Cubic remains limited by the
 fundamental phase noise and the radius lever arm, not by harmonic information.
+
+> Current audit: `docs/AUDIT-2026-12-10.md`.

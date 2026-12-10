@@ -11,7 +11,14 @@ pitch - using only the drive's own sector-completion timestamps. No photo, no tr
 hardware, no special calibration pattern: any burned readable disc covering the measured range
 will do.
 
-Validated against community photo-calibrated presets on the same drive:
+> **Current status (2026-12-10 audit).** The earlier validation table below was collected
+> before read-speed mode was controlled, so its RMS values are historical, not the current
+> typical result. The 2026 audit found that this BD-RE must be run with `--speed 9000`
+> (2x CLV); the drive otherwise defaults to 6x CAV. New 40-point repeats give weighted RMS
+> **0.009-0.015 mm**, not a single 0.0088 mm number. See
+> [docs/AUDIT-2026-12-10.md](docs/AUDIT-2026-12-10.md) for all corrected claims.
+
+Historical validation against community photo-calibrated presets on the same drive:
 
 | disc | this tool (inner / outer, mm) | reference preset (mm) | error | rms |
 |---|---|---|---|---|
@@ -25,8 +32,8 @@ Validated against community photo-calibrated presets on the same drive:
 
 > **Status: experimental.** Windows only (SPTI, .NET 8), single-layer 25 GB BD-R/BD-RE.
 > Validated on two Verbatim BD-RE 43614 discs with one drive (HL-DT-ST BD-RE WH16NS40);
-> BD-R has not been validated. DVD/CD are out of scope. Read the limits section before using
-> it on production media.
+> BD-R has not been validated. DVD/CD are out of scope. Read the limits section before
+> using it on production media.
 
 At a glance:
 
@@ -43,9 +50,15 @@ cd bluray-geometry-calibration
 dotnet build -c Release
 dotnet run -c Release --project src\BluRayGeometryCalibration -- selftest
 dotnet run -c Release --project src\BluRayGeometryCalibration -- pipeline --drive E: --profile best --output-dir runs\disc-A
-:: or a single geometry pass
-dotnet run -c Release --project src\BluRayGeometryCalibration -- calibrate --drive E: --json bd.json
+:: or a single geometry pass (BD-RE: force 2x CLV)
+dotnet run -c Release --project src\BluRayGeometryCalibration -- calibrate --drive E: --speed 9000 --json bd.json
 ```
+
+For a BD-RE, `--speed 9000` is not optional cosmetics: without it the drive may
+read at 6x CAV and the phase model is much noisier. Do not add
+`--period-prior` when using `--speed 9000` unless the prior was measured in the
+same mode. For a BD-R, use the speed that matches the burn/read strategy and
+record it.
 
 Requires Windows, the .NET 8 SDK, an elevated shell, and a **burned** disc with readable data
 over 2-92 % of its capacity. The full option list and the offline `fit` command are below.
@@ -87,7 +100,7 @@ sectors converts completion-time differences into an angle, and hence into a rad
 
 - `calibrate --multi-spacing` combines 32/64/96-sector spacings by Fisher weight (1.0-1.25x information).
 - `joint a.json b.json ...` fits one spiral across sessions with per-session scale/offset.
-- `band` uses per-interval integer unwrapping with validity gates; `--period-states 11.904,9.011` or `--period-auto` enables switching-state tracking across speed changes.
+- `band` uses per-interval integer unwrapping with validity gates; `--period-states` (measured in the same mode) or `--period-auto` enables switching-state tracking across speed changes. Do not reuse a `11.904,9.011` state list across modes.
 - `fit --profile-monotone` gives a shape-constrained pitch profile; `fit --bootstrap 200` and `fit --profile-likelihood` give honest CIs.
 - Information bound and validation: `analysis/timing-information.md`, `analysis/advanced-algorithms.md`.
 - Scale consistency: `calibrate --expect-inner 24 --expect-outer 58 --expect-pitch 0.32 --scale-tolerance 0.005` reports whether the measured geometry matches the format nominals (capacity is the declared profile, not a measurement); `--strict-scale` exits 6 on failure. This is a format check, not an absolute scale proof.
@@ -131,7 +144,30 @@ per radius.
 The final model is `r² = a + b·lba`, fitted by weighted least squares and extrapolated to the
 whole disc. An optional cubic-pitch model (`--cubic`) is available, but see the limits below.
 
-## Measured accuracy
+## Current audit (2026-12-10)
+
+The full corrected status is in [docs/AUDIT-2026-12-10.md](docs/AUDIT-2026-12-10.md).
+The points that matter for users:
+
+- BD-RE on the test drive: use `--speed 9000` (2x CLV). Default 6x CAV is about
+  2.4x noisier.
+- 40-point weighted RMS across repeats: **0.009-0.015 mm**. The 0.0088 mm in an
+  earlier run is the minimum of that set, not a typical value.
+- Paired 5 x 60 fixed/stratified/random: means 0.0104/0.0110/0.0114 mm; no
+  angle mode is significantly better. The effective sample size is five
+  sessions per mode, and the experiment can only exclude differences >~25 %.
+- 40-47 mm excess variance is real in 5/5 sessions, but with one disc and one
+  drive it is **not separable** into disc vs drive. Part of the step is a
+  read-pair density change at 47 mm.
+- The second drive (USB2 bridge) is not usable for 0.01 mm timing; it agrees
+  with the main drive only at the 0.05 mm level.
+- c3 is not identifiable: all cubic coefficients hit the +/-1e-3 clamp, the
+  profile likelihood is flat, and cubic improves unweighted RMS by ~2 %.
+- Absolute scale has a ~0.55 % ambiguity (0.32 mm at the outer radius) that
+  timing alone cannot resolve; `--scale-tolerance` is a format check, not an
+  absolute proof.
+
+## Measured accuracy (historical)
 
 Reference: the community photo-calibrated preset for the Verbatim BD-RE 43614
 (`inner 23.987216 mm`, `outer 57.988779 mm`; MID `CMCMAG-CN2`).
@@ -252,6 +288,13 @@ disc is rejected. The tool never writes to the disc.
   reported standard errors, which are computed from the weighted residual variance. `chi2/dof`
   is normalised to mean weight 1. `sigmaRad` is a per-sample phase sigma, so the absolute scale
   of the weights is not a calibrated inverse variance; treat the SEs as model-based.
+  The JSON field `reducedChiSquare` is `chi2/dof / meanWeight` and carries mm^2 units; it is
+  not the conventional chi2/dof. The timing sigmas are conservative (implied sigma 4-7x the
+  observed scatter), so center values are stable but standard errors are model dependent.
+- **Read-speed mode matters.** On the reference BD-RE, `--speed 9000` selects 2x CLV and is
+  the validated condition; the default was 6x CAV with about 2.4x the RMS. CAV is still
+  measurable, so a 0-usable run should be diagnosed from the mode, any `--period-prior`, and
+  read stalls, not assumed to be "CAV unsupported".
 - The outlier cut is effectively 0.18–0.30 mm, i.e. roughly 9–14 sigma at the observed
   0.02 mm residual, not a literal 3-sigma cut. It runs only with at least 12 points and never
   trims below 9; results are flagged `suspect` when fewer than 12 points survive or more than

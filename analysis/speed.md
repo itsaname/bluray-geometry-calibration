@@ -1,5 +1,10 @@
 # 双速 / 双会话差分
 
+> **Historical analysis (pre-2026-12-10 audit).** Results and RMS definitions in this
+> note predate the controlled 2x CLV / paired-mode audit. Do not quote a single RMS
+> without checking weighting and speed mode; see `docs/AUDIT-2026-12-10.md`.
+
+
 同一张 Verbatim BD-RE 43614（B 盘），20 点 / 6 角度，用 `SET CD SPEED` 分别设 1x、2x、4x；
 每个速度跑一次，最后再用 1x 复测一次会话重复性。误差参考 43614 预设 23.987216 / 57.988779 mm。
 

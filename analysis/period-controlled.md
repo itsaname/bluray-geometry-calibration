@@ -1,5 +1,10 @@
 # 受控周期操纵（不重新估计周期）
 
+> **Historical analysis (pre-2026-12-10 audit).** Results and RMS definitions in this
+> note predate the controlled 2x CLV / paired-mode audit. Do not quote a single RMS
+> without checking weighting and speed mode; see `docs/AUDIT-2026-12-10.md`.
+
+
 同一段带（start-frac 0.25、50k 扇区、chunk 32），用 `--fixed-period-ms` 指定周期并
 **跳过周期估计**；`--inner 23.992 --outer 57.994` 固定几何模型。先测一次正常 band 得到
 参考周期 22.67–22.74 ms，再以 22.700 ms 为基线做偏移。

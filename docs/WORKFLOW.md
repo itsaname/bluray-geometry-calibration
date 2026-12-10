@@ -20,8 +20,9 @@ bluray-geometry-calibration pipeline --drive E: --profile best --output-dir runs
 ```
 
 Add `--dry-run` to print every stage without touching the drive. `--stage geo|band|stats`
-runs only that part. `--period-states 11.904,9.011` passes known speed states to the band stage;
-otherwise the pipeline uses `--period-auto`.
+runs only that part. For a BD-RE, pass the same forced CLV speed to every stage; do not mix
+modes. `--period-states` should be measured in the same mode as the band scan. Read
+[docs/AUDIT-2026-12-10.md](AUDIT-2026-12-10.md) before choosing a speed.
 
 Outputs: `info.json`, `period-*.csv`, `cal-a.*`, (`cal-b.*`/`joint.json`/`sessions.json` for
 Best), `band.*`, `fit.json`, `cubic.json`, `summary.json`, `README.txt`. The pipeline does not
@@ -37,8 +38,10 @@ no output for >2 min should be stopped and the disc ejected.
 
 ### 1. Geometry
 
-Two 60-point sessions, 6 angles, `--multi-spacing`, `--delay-ms 20`, `--scsi-timeout 5`;
-the second session uses `--speed 9000`. `joint` fits one spiral with per-session scale/offset.
+Two 60-point sessions, 6 angles, `--multi-spacing`, `--delay-ms 20`, `--scsi-timeout 1-2`;
+on the reference BD-RE both sessions use `--speed 9000` (2x CLV). Do not add
+`--period-prior` unless it was measured in the same speed mode. `joint` fits one spiral with
+per-session scale/offset.
 
 Accept: joint scale spread <=0.05 %, geometric result consistent with both sessions.
 
@@ -48,7 +51,9 @@ Four 100k-sector bands (fast: three, research: six), chunk 64, 5-45 % (research 
 drift, bad radius, excessive switches or repaired intervals.
 
 Accept: residual <=0.5 turn, max |radius delta| <=0.05 mm, no more than two rejected bands.
-If more are rejected, rerun with explicit states or inspect the bad-LBA list.
+If more are rejected, inspect whether the supply period was measured at the band start in the
+same mode. A fixed period that is 1 % wrong produces about 0.4 mm radius error; do not use a
+single global period for a CLV band.
 
 ### 3. Statistics
 
@@ -85,7 +90,11 @@ capacity is the declared profile (12,219,392), not a timing measurement:
 ## Failure handling
 
 - Bad LBA / hang: stop, eject, add `--exclude-lba` to `calibrate` and rerun that stage.
-- Speed-state switch during a band: the gate rejects the band; rerun with explicit states.
+- 0 usable points: check the actual period mode first. On the reference BD-RE, 6x CAV is
+  measurable but noisy; 0 usable usually means a `--period-prior` from a different mode, a
+  phase gate rejection, or a stalled READ, not CAV by itself.
+- Speed-state switch during a band: the gate rejects the band; rerun with states measured in
+  the same mode.
 - `--period-auto` and `--period-states` are mutually exclusive.
 - Do not exceed chunk 64: the drive rejects 96+ sector READ(10) transfers.
 - Do not lengthen the period observation: long windows average speed states and fail.

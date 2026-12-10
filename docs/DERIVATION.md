@@ -1,5 +1,10 @@
 # Derivation
 
+> **Audit note (2026-12-10).** Mode-sensitive examples in this document were collected
+> before read-speed control. On the reference BD-RE, force `--speed 9000` (2x CLV) and
+> do not reuse a period state or prior measured in CAV. See `AUDIT-2026-12-10.md`.
+
+
 **English** | [简体中文](DERIVATION.zh-CN.md)
 
 This document derives every step the calibration performs, in the order the code executes it.

@@ -1,5 +1,10 @@
 # band 中段偏差：三次项还是周期？（统计修订版）
 
+> **Historical analysis (pre-2026-12-10 audit).** Results and RMS definitions in this
+> note predate the controlled 2x CLV / paired-mode audit. Do not quote a single RMS
+> without checking weighting and speed mode; see `docs/AUDIT-2026-12-10.md`.
+
+
 同一盘（43614 B）、同一组 3 段 × 50k 扇区带，只改 band 的半径模型或周期。数据：
 `examples/band-base.json`、`band-cubic.json`、`band-p4.json`、`band-m4.json`。
 

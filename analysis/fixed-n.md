@@ -1,5 +1,10 @@
 # 固定 N 重复会话：N 与 session 的拆分
 
+> **Historical analysis (pre-2026-12-10 audit).** Results and RMS definitions in this
+> note predate the controlled 2x CLV / paired-mode audit. Do not quote a single RMS
+> without checking weighting and speed mode; see `docs/AUDIT-2026-12-10.md`.
+
+
 ## 直接证据
 
 在 B 盘上新增一次完整的 60 点 / 6 角度会话（`session-60-a`）：

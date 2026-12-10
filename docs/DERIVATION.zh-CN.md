@@ -1,5 +1,10 @@
 # 推导
 
+> **Audit note (2026-12-10).** Mode-sensitive examples in this document were collected
+> before read-speed control. On the reference BD-RE, force `--speed 9000` (2x CLV) and
+> do not reuse a period state or prior measured in CAV. See `AUDIT-2026-12-10.md`.
+
+
 [English](DERIVATION.md) | **简体中文**
 
 本文按代码执行顺序，推导标定过程中用到的每一步。文中引用的文件即实现位置。

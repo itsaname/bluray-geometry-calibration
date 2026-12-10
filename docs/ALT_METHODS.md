@@ -1,5 +1,10 @@
 # 替代与补充方法
 
+> **Audit note (2026-12-10).** Mode-sensitive examples in this document were collected
+> before read-speed control. On the reference BD-RE, force `--speed 9000` (2x CLV) and
+> do not reuse a period state or prior measured in CAV. See `AUDIT-2026-12-10.md`.
+
+
 本文记录在“线性读时序已接近信息极限”之后，评估并实现的几条补充路线：连续带扫描、双速/双会话差分、MID 与多盘统计、MMC 侦察，以及数轨级测量（donor pickup）的可行性设计。
 
 ## 0. 先修正指标：半径不是最终目标
