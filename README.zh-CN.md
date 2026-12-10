@@ -131,7 +131,7 @@ bluray-geometry-calibration calibrate --drive E: ^
 | `--max-frac <f>` | 0.92 | 测到容量的百分比；部分刻录的盘可调低 |
 | `--cubic` | 关闭 | 额外拟合三次轨距（实验性，通常不可辨识） |
 | `--json <file>` | — | 完整结果 JSON |
-| `--csv <file>` | — | 实测点 `(LBA, 半径, 权重)` |
+| `--csv <file>` | — | 实测点 `(LBA, 半径, 权重, period_ms, usable/dropped angles, elapsed_ms)` |
 | `--dis-preset <file>` | — | 输出 DIS schema v4 预设文档 |
 | `--dis-merge <file>` | — | 合并进 DIS `disc-presets.json`（自动备份） |
 

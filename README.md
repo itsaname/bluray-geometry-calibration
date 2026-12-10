@@ -38,7 +38,7 @@ Historical validation against community photo-calibrated presets on the same dri
 At a glance:
 
 - one elevated command, 20-25 minutes for 60 points / 6 angles;
-- output: inner/outer/pitch as JSON plus the measured `(LBA, radius, weight)` CSV;
+- output: inner/outer/pitch as JSON plus the measured `(LBA, radius, weight, period, angles, elapsed_ms)` CSV;
 - `fit --csv` refits saved points offline; `selftest` needs no drive;
 - GPL-3.0, with attribution to disc-probe / Discratcher / DiscImageStudio.
 
