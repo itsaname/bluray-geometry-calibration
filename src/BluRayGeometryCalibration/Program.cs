@@ -875,7 +875,7 @@ internal static class Program
         writer.WriteLine("lba,radius_mm,weight,period_ms,usable_angles,dropped_angles,elapsed_ms");
         foreach (var point in result.Points)
             writer.WriteLine($"{point.Lba},{point.RadiusMm:F9},{point.Weight:F12}," +
-                $"{point.PeriodMs:F5},{point.UsableAngles},{point.DroppedAngles}");
+                $"{point.PeriodMs:F5},{point.UsableAngles},{point.DroppedAngles},{point.ElapsedMs:F1}");
         Console.WriteLine("wrote " + path);
     }
 }
