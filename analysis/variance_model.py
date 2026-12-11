@@ -54,6 +54,40 @@ def fit_common(sessions, common):
     return a, b
 
 
+def fit_cov(sessions, common):
+    x, y, w = [], [], []
+    for s in sessions:
+        for lba in common:
+            r, wy = s[lba]
+            x.append(lba); y.append(r * r); w.append(wy)
+    x = np.asarray(x); y = np.asarray(y); w = np.asarray(w)
+    design = np.column_stack([np.ones_like(x), x])
+    normal = design.T @ (w[:, None] * design)
+    a, b = np.linalg.solve(normal, design.T @ (w * y))
+    return a, b, np.linalg.inv(normal)
+
+
+def loo_coverage(sessions, common):
+    rows = []
+    for held in range(len(sessions)):
+        train = [s for i, s in enumerate(sessions) if i != held]
+        a, b, cov = fit_cov(train, common)
+        inner = math.sqrt(a); outer = math.sqrt(a + b * TOTAL)
+        se_in = math.sqrt(max(0, cov[0, 0])) / (2 * inner)
+        se_out = math.sqrt(max(0, cov[1, 1])) * TOTAL / (2 * outer)
+        # held-out session's own fit, used as the observed value
+        ha, hb, _ = fit_cov([sessions[held]], common)
+        hi = math.sqrt(ha); ho = math.sqrt(ha + hb * TOTAL)
+        rows.append({
+            "heldOut": held,
+            "innerErrorUm": (hi - inner) * 1000,
+            "outerErrorUm": (ho - outer) * 1000,
+            "innerInside95": abs(hi - inner) <= 1.96 * se_in,
+            "outerInside95": abs(ho - outer) <= 1.96 * se_out,
+        })
+    return rows
+
+
 def loo_rms(sessions, common):
     errors = []
     for held in range(len(sessions)):
@@ -116,6 +150,7 @@ def main():
         "pitchUm": b * math.pi / (30066.75 * 74.5e-6) * 1000,
         "bins": table,
         "looRmsMm": loo_rms(sessions, common),
+        "looCoverage": loo_coverage(sessions, common),
         "recommendedWeightMode": "variance" if len(sessions) >= 10 else "timing (pilot only)",
     }
     with open(args.json, "w", encoding="utf-8") as fh:
