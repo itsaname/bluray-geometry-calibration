@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 
 namespace BluRayGeometryCalibration;
@@ -24,6 +25,12 @@ public sealed record CalibrationResult(
     bool Suspect,
     IReadOnlyList<CalibrationPoint> Points,
     CubicPitchFit.Fit? Cubic);
+
+/// <summary>One candidate evaluation recorded for the period audit log.</summary>
+public sealed record PeriodAudit(
+    uint Lba, uint Spacing, double BasePeriodMs, double ExpectedThetaDeg, bool AllowRecovery,
+    double[] CandidatePeriodMs, double[] Coherence, double[] PhaseDistance, bool[] Recovery,
+    int SelectedIndex, string Outcome);
 
 /// <summary>Blu-ray 25 GB single-layer geometry constants.</summary>
 public sealed record DiscProfile(double BitMm, double SectorBits, uint AlignSectors,
@@ -62,6 +69,7 @@ public interface ITimedReadDrive
 /// </summary>
 public static class SlopeCalibration
 {
+    public static readonly ConcurrentQueue<PeriodAudit> PeriodAudits = new();
     public static CalibrationResult Run(ITimedReadDrive drive, DiscProfile profile,
         int points = 60, int angles = 6, int reps = 16, double maxFraction = 0.92,
         int delayMs = 0, IReadOnlyList<(uint Start, uint End)>? exclude = null,
@@ -71,6 +79,7 @@ public static class SlopeCalibration
         double pointTimeoutSeconds = 0, int chunkPoints = 0, double cooldownSeconds = 0,
         double minFraction = 0.02, bool allowPeriodRecovery = false)
     {
+        while (PeriodAudits.TryDequeue(out _)) { }
         ArgumentNullException.ThrowIfNull(drive);
         if (drive.Capacity == 0) throw new InvalidOperationException("No readable media.");
         uint total = Math.Min(drive.Capacity, profile.TotalSectors);
@@ -330,7 +339,8 @@ public static class SlopeCalibration
                     periodPriorMs > 0 ? periodPriorMs * 1e6 : 0);
                 if (period.Coherence < 0.90 || !double.IsFinite(period.PeriodNs)) continue;
                 double chosenPeriod = ChoosePeriod(period.PeriodNs, period.Coherence,
-                    times, diffs, expectedThetaRad, allowRecovery: allowPeriodRecovery, log: null);
+                    times, diffs, expectedThetaRad, allowRecovery: allowPeriodRecovery, log: null,
+                    lba: first, spacing: second - first);
                 if (!double.IsFinite(chosenPeriod)) continue;
                 var blockPhases = diffs.Select(d => PhaseMath.PhaseDeg(d, chosenPeriod)).ToList();
                 var blockStats = PhaseMath.Stats(blockPhases);
@@ -360,7 +370,8 @@ public static class SlopeCalibration
     /// </summary>
     public static double ChoosePeriod(double periodNs, double coherence,
         IReadOnlyList<double> times, IReadOnlyList<double> diffs, double expectedThetaRad,
-        bool allowRecovery = false, Action<string>? log = null)
+        bool allowRecovery = false, Action<string>? log = null,
+        uint lba = 0, uint spacing = 0)
     {
         if (expectedThetaRad <= 1e-6 || diffs.Count < 6) return double.NaN;
         double target = expectedThetaRad / (2 * Math.PI);
@@ -370,13 +381,17 @@ public static class SlopeCalibration
         double bestRecovery = double.NaN;
         double bestRecoveryCoherence = 0;
         double shortestCoherent = double.MaxValue;
+        var candidatePeriods = new List<double>();
+        var candidateCoherence = new List<double>();
+        var candidateDistance = new List<double>();
+        var candidateRecovery = new List<bool>();
         for (int multiple = 1; multiple <= 8; multiple++)
         {
             foreach (double candidate in new[] { periodNs * multiple, periodNs / multiple })
             {
                 if (candidate is < 2e6 or > 120e6) continue;
-                double candidateCoherence = PhaseMath.Coherence(times, candidate);
-                if (candidateCoherence < 0.5) continue;
+                double candidateCoherenceValue = PhaseMath.Coherence(times, candidate);
+                if (candidateCoherenceValue < 0.5) continue;
                 shortestCoherent = Math.Min(shortestCoherent, candidate);
                 double re = 0, im = 0;
                 foreach (double diff in diffs)
@@ -392,6 +407,10 @@ public static class SlopeCalibration
                 double distance = Math.Abs(meanFraction - target);
                 distance = Math.Min(distance, 1 - distance);
                 bool recovery = candidate > 2 * periodNs;
+                candidatePeriods.Add(candidate);
+                candidateCoherence.Add(candidateCoherenceValue);
+                candidateDistance.Add(distance);
+                candidateRecovery.Add(recovery);
                 if (!recovery && distance <= 0.02)
                 {
                     // Among normal candidates prefer the smallest phase distance; on a tie
@@ -403,14 +422,20 @@ public static class SlopeCalibration
                         bestNormal = candidate;
                     }
                 }
-                else if (allowRecovery && recovery && distance <= 0.01 && candidateCoherence > bestRecoveryCoherence)
+                else if (allowRecovery && recovery && distance <= 0.01 && candidateCoherenceValue > bestRecoveryCoherence)
                 {
                     bestRecoveryDistance = distance;
                     bestRecovery = candidate;
-                    bestRecoveryCoherence = candidateCoherence;
+                    bestRecoveryCoherence = candidateCoherenceValue;
                 }
             }
         }
+        int selectedIndex = double.IsFinite(bestNormal) ? candidatePeriods.IndexOf(bestNormal) : -1;
+        string outcome = selectedIndex >= 0 ? "normal" : (double.IsFinite(bestRecovery) ? "recovery" : "rejected");
+        if (double.IsFinite(bestRecovery) && selectedIndex < 0) selectedIndex = candidatePeriods.IndexOf(bestRecovery);
+        PeriodAudits.Enqueue(new PeriodAudit(lba, spacing, periodNs / 1e6, expectedThetaRad * 180 / Math.PI,
+            allowRecovery, candidatePeriods.ToArray(), candidateCoherence.ToArray(), candidateDistance.ToArray(),
+            candidateRecovery.ToArray(), selectedIndex, outcome));
         if (double.IsFinite(bestNormal)) return bestNormal;
         if (double.IsFinite(bestRecovery))
         {

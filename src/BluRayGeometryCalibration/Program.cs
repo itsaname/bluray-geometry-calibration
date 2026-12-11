@@ -143,6 +143,7 @@ internal static class Program
     double periodPrior = 0;
     double minFrac = 0.02;
     bool allowPeriodRecovery = false;
+    string? periodLog = null;
     double pointTimeout = 0;
     int chunkPoints = 0;
     double cooldown = 0;
@@ -162,6 +163,7 @@ internal static class Program
             case "--period-prior" when i + 1 < args.Length: periodPrior = double.Parse(args[++i], CultureInfo.InvariantCulture); break;
             case "--min-frac" when i + 1 < args.Length: minFrac = double.Parse(args[++i], CultureInfo.InvariantCulture); break;
             case "--allow-period-recovery": allowPeriodRecovery = true; break;
+            case "--period-log" when i + 1 < args.Length: periodLog = args[++i]; break;
             case "--point-timeout" when i + 1 < args.Length: pointTimeout = double.Parse(args[++i], CultureInfo.InvariantCulture); break;
             case "--chunk-points" when i + 1 < args.Length: chunkPoints = int.Parse(args[++i]); break;
             case "--cooldown" when i + 1 < args.Length: cooldown = double.Parse(args[++i], CultureInfo.InvariantCulture); break;
@@ -222,6 +224,13 @@ internal static class Program
                 angleMode: angleMode, angleSeed: angleSeed, periodPriorMsPerMm: periodPrior, minFraction: minFrac, allowPeriodRecovery: allowPeriodRecovery,
                 pointTimeoutSeconds: pointTimeout, chunkPoints: chunkPoints, cooldownSeconds: cooldown);
         if (cubic) result = SlopeCalibration.FitPoints(result.Points, profile, cubic: true);
+        if (periodLog is not null)
+        {
+            using var logWriter = new StreamWriter(periodLog);
+            foreach (var entry in SlopeCalibration.PeriodAudits)
+                logWriter.WriteLine(JsonSerializer.Serialize(entry));
+            Console.WriteLine($"wrote {periodLog} ({SlopeCalibration.PeriodAudits.Count} period audits)");
+        }
         Print(result);
         var scaleCheck = ScaleCheck.Run(result, profile, expectInner, expectOuter, expectPitch, scaleTolerance);
         Console.WriteLine(scaleCheck.Message);
