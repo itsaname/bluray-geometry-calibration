@@ -54,6 +54,16 @@ def fit_common(sessions, common):
     return a, b
 
 
+def loo_rms(sessions, common):
+    errors = []
+    for held in range(len(sessions)):
+        train = [s for i, s in enumerate(sessions) if i != held]
+        a, b = fit_common(train, common)
+        e = [sessions[held][lba][0] - math.sqrt(a + b * lba) for lba in common]
+        errors.append(math.sqrt(sum(v * v for v in e) / len(e)))
+    return errors
+
+
 def variance_table(sessions, common, a, b):
     residuals = {
         si: {lba: s[lba][0] - math.sqrt(a + b * lba) for lba in common}
@@ -105,6 +115,7 @@ def main():
         "outerRadiusMm": math.sqrt(a + b * TOTAL),
         "pitchUm": b * math.pi / (30066.75 * 74.5e-6) * 1000,
         "bins": table,
+        "looRmsMm": loo_rms(sessions, common),
         "recommendedWeightMode": "variance" if len(sessions) >= 10 else "timing (pilot only)",
     }
     with open(args.json, "w", encoding="utf-8") as fh:
