@@ -77,7 +77,7 @@ public static class SlopeCalibration
         Action<string>? log = null, CancellationToken cancel = default,
         string angleMode = "fixed", int angleSeed = 0, double periodPriorMsPerMm = 0,
         double pointTimeoutSeconds = 0, int chunkPoints = 0, double cooldownSeconds = 0,
-        double minFraction = 0.02, bool allowPeriodRecovery = false)
+        double minFraction = 0.02, bool allowPeriodRecovery = false, bool strictSpacingVote = false)
     {
         while (PeriodAudits.TryDequeue(out _)) { }
         ArgumentNullException.ThrowIfNull(drive);
@@ -95,6 +95,7 @@ public static class SlopeCalibration
         {
             cancel.ThrowIfCancellationRequested();
             var pointWatch = System.Diagnostics.Stopwatch.StartNew();
+            int auditStart = PeriodAudits.Count;
             if (chunkPoints > 0 && processed > 0 && processed % chunkPoints == 0 && cooldownSeconds > 0)
             {
                 log?.Invoke($"cooldown {cooldownSeconds:F0} s after {processed} points");
@@ -123,6 +124,7 @@ public static class SlopeCalibration
             double[] offsets = AngleOffsets(angleMode, angles, sectorsPerTurn, angleSeed + i);
             var radii = new List<(double Radius, double Weight)>(angles * spacings.Count);
             var periods = new List<double>(angles * spacings.Count);
+            var spacingsUsed = new List<uint>(angles * spacings.Count);
             double firstPeriod = 0;
             for (int k = 0; k < angles; k++)
             {
@@ -148,12 +150,80 @@ public static class SlopeCalibration
                     double thetaRad = phase * Math.PI / 180;
                     radii.Add((radius, thetaRad * thetaRad / (radius * radius * sigmaRad * sigmaRad)));
                     periods.Add(periodMs);
+                    spacingsUsed.Add(spacing);
                 }
             }
             if (radii.Count < 3)
             {
                 log?.Invoke($"skip LBA {lba}: {radii.Count} usable angles");
                 continue;
+            }
+            // Candidate-level vote per spacing. Each spacing aggregates all candidates
+            // from all blocks/angles (phase-consistent only); the winning cluster is the
+            // one with the largest summed coherence. The winning periods of the spacings
+            // must then agree, otherwise the point is dropped. This is stricter than a
+            // median-of-selected-periods check.
+            if (strictSpacingVote && spacings.Count > 1 && radii.Count >= 4)
+            {
+                var audits = PeriodAudits.ToArray().Skip(auditStart).ToArray();
+                var spacingVotes = new List<double>();
+                foreach (var group in audits.GroupBy(a => a.Spacing))
+                {
+                    var candidatePoints = new List<(double Period, double Coherence)>();
+                    foreach (var audit in group)
+                    {
+                        if (audit.SelectedIndex < 0) continue;
+                        // Vote with the candidate the per-block chooser actually selected.
+                        // Including every phase-consistent harmonic would let a strong
+                        // harmonic cluster displace the true fundamental.
+                        int ci = Math.Clamp(audit.SelectedIndex, 0, audit.CandidatePeriodMs.Length - 1);
+                        candidatePoints.Add((audit.CandidatePeriodMs[ci] * 1e6, audit.Coherence[ci]));
+                    }
+                    if (candidatePoints.Count < 2) continue;
+                    candidatePoints.Sort((x, y) => x.Period.CompareTo(y.Period));
+                    var cluster = new List<(double Period, double Coherence)>();
+                    var clusters = new List<List<(double Period, double Coherence)>>();
+                    foreach (var point in candidatePoints)
+                    {
+                        if (cluster.Count == 0 || Math.Abs(point.Period - cluster[^1].Period) > 0.005 * cluster[^1].Period)
+                        {
+                            cluster = new List<(double Period, double Coherence)>();
+                            clusters.Add(cluster);
+                        }
+                        cluster.Add(point);
+                    }
+                    var best = clusters.OrderByDescending(c => c.Sum(v => v.Coherence)).First();
+                    best.Sort((x, y) => x.Period.CompareTo(y.Period));
+                    spacingVotes.Add(best[best.Count / 2].Period / 1e6);
+                }
+                spacingVotes.Sort();
+                if (spacingVotes.Count >= 2 && (spacingVotes[^1] - spacingVotes[0]) / spacingVotes[0] > 0.02)
+                {
+                    log?.Invoke($"skip LBA {lba}: spacing candidate vote failed ({spacingVotes[0]:F4}-{spacingVotes[^1]:F4} ms)");
+                    continue;
+                }
+                if (spacingVotes.Count >= 1)
+                {
+                    double consensus = spacingVotes[spacingVotes.Count / 2];
+                    var keptRadii = new List<(double Radius, double Weight)>();
+                    var keptPeriods = new List<double>();
+                    var keptSpacings = new List<uint>();
+                    for (int vi = 0; vi < periods.Count; vi++)
+                    {
+                        if (Math.Abs(periods[vi] - consensus) / consensus <= 0.02)
+                        {
+                            keptRadii.Add(radii[vi]);
+                            keptPeriods.Add(periods[vi]);
+                            keptSpacings.Add(spacingsUsed[vi]);
+                        }
+                    }
+                    if (keptRadii.Count < 3)
+                    {
+                        log?.Invoke($"skip LBA {lba}: candidate vote left {keptRadii.Count} angles");
+                        continue;
+                    }
+                    radii = keptRadii; periods = keptPeriods; spacingsUsed = keptSpacings;
+                }
             }
             // Period consensus across all angles and spacings. A bimodal distribution means
             // at least one spacing locked an alias; keep the cluster carrying the most weight
@@ -173,10 +243,17 @@ public static class SlopeCalibration
                 {
                     var oldRadii = radii;
                     var oldPeriods = periods;
+                    var oldSpacings = spacingsUsed;
                     radii = bestCluster.Select(i => oldRadii[i]).ToList();
                     periods = bestCluster.Select(i => oldPeriods[i]).ToList();
+                    spacingsUsed = bestCluster.Select(i => oldSpacings[i]).ToList();
                     log?.Invoke($"period consensus kept {radii.Count} of {bestCluster.Count + (periods.Count - bestCluster.Count)}");
                 }
+            }
+            if (spacings.Count > 1 && spacingsUsed.Distinct().Count() < 2)
+            {
+                log?.Invoke($"skip LBA {lba}: no two spacings agree on period");
+                continue;
             }
             double weightR = radii.Sum(v => v.Weight);
             double weighted = radii.Sum(v => v.Radius * v.Weight) / weightR;
@@ -340,7 +417,7 @@ public static class SlopeCalibration
                 if (period.Coherence < 0.90 || !double.IsFinite(period.PeriodNs)) continue;
                 double chosenPeriod = ChoosePeriod(period.PeriodNs, period.Coherence,
                     times, diffs, expectedThetaRad, allowRecovery: allowPeriodRecovery, log: null,
-                    lba: first, spacing: second - first);
+                    lba: first, spacing: second - first, expectedPeriodMs: periodPriorMs);
                 if (!double.IsFinite(chosenPeriod)) continue;
                 var blockPhases = diffs.Select(d => PhaseMath.PhaseDeg(d, chosenPeriod)).ToList();
                 var blockStats = PhaseMath.Stats(blockPhases);
@@ -371,7 +448,7 @@ public static class SlopeCalibration
     public static double ChoosePeriod(double periodNs, double coherence,
         IReadOnlyList<double> times, IReadOnlyList<double> diffs, double expectedThetaRad,
         bool allowRecovery = false, Action<string>? log = null,
-        uint lba = 0, uint spacing = 0)
+        uint lba = 0, uint spacing = 0, double expectedPeriodMs = 0)
     {
         if (expectedThetaRad <= 1e-6 || diffs.Count < 6) return double.NaN;
         double target = expectedThetaRad / (2 * Math.PI);
@@ -436,16 +513,23 @@ public static class SlopeCalibration
         PeriodAudits.Enqueue(new PeriodAudit(lba, spacing, periodNs / 1e6, expectedThetaRad * 180 / Math.PI,
             allowRecovery, candidatePeriods.ToArray(), candidateCoherence.ToArray(), candidateDistance.ToArray(),
             candidateRecovery.ToArray(), selectedIndex, outcome));
-        if (double.IsFinite(bestNormal)) return bestNormal;
+        double chosen = double.IsFinite(bestNormal) ? bestNormal : bestRecovery;
+        if (expectedPeriodMs > 0 && double.IsFinite(chosen)
+            && Math.Abs(chosen / (expectedPeriodMs * 1e6) - 1) > 0.20)
+        {
+            log?.Invoke($"period independent check rejected {chosen / 1e6:F4} vs expected {expectedPeriodMs:F4} ms");
+            chosen = double.NaN;
+        }
+        if (double.IsFinite(bestNormal)) return chosen;
         if (double.IsFinite(bestRecovery))
         {
             log?.Invoke(string.Create(CultureInfo.InvariantCulture,
                 $"period recovery {bestRecovery / 1e6:F4} ms (base {periodNs / 1e6:F4}, distance {bestRecoveryDistance:F4} cycle)"));
-            return bestRecovery;
+            return chosen;
         }
         log?.Invoke(string.Create(CultureInfo.InvariantCulture,
             $"period alias rejected (base {periodNs / 1e6:F4} ms, shortest coherent {shortestCoherent / 1e6:F4})"));
-        return double.NaN;
+        return chosen;
     }
 
     private sealed record FitStats(double A, double B, double RmsMm, double[] Residuals,

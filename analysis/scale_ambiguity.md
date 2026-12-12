@@ -23,7 +23,7 @@ At the outer radius this is:
 0.0055 × 58 mm = 0.32 mm
 ```
 
-which is far larger than the 0.009 mm random scatter.
+which is far larger than the current 40-session random scatter of 0.011–0.016 mm.
 
 Consequence: timing alone cannot separate:
 
@@ -35,4 +35,5 @@ The `scale` check in `fit` compares inner/outer/pitch consistency, not absolute 
 
 To resolve it one needs an independent absolute reference (e.g. a known-pitch disc, a metrology-standard BD, or a drives's documented linear velocity), not more timing points.
 
-> Current audit: `docs/AUDIT-2026-12-10.md`.
+> **Current canonical results (2026-12-12).** 40 sessions × 40 points: weighted RMS
+> 0.011–0.016 mm, best 0.0107 mm. See `README.md` and `docs/AUDIT-2026-12-10.md`.

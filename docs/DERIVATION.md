@@ -2,7 +2,11 @@
 
 > **Audit note (2026-12-10).** Mode-sensitive examples in this document were collected
 > before read-speed control. On the reference BD-RE, force `--speed 9000` (2x CLV) and
-> do not reuse a period state or prior measured in CAV. See `AUDIT-2026-12-10.md`.
+> do not reuse a period state or prior measured in CAV.
+
+> **Current canonical results (2026-12-12).** 40 sessions × 40 points: weighted RMS
+> 0.011–0.016 mm, best 0.0107 mm; 60-point fixed best 0.00833 mm. Absolute scale
+> ambiguity remains ~0.55 %. See `README.md` and `docs/AUDIT-2026-12-10.md`.
 
 
 **English** | [简体中文](DERIVATION.zh-CN.md)
@@ -346,10 +350,11 @@ Systematic contributions:
 | ZCLV zone completion offsets | mitigated by the 10 % period gate and Theil–Sen |
 | constant-pitch model vs real pitch | up to 0.04 mm at the endpoints |
 
-Measured: weighted fit `rms = 0.02 mm`, endpoint repeatability of `0.01–0.02 mm`, and
-agreement with the community photo preset `≤ 0.02 mm` at 60 points / 6
-angles. Going to 120–128 points lowers the residual but shifts the inner radius by
-+0.03…0.04 mm, which is consistent with the model-mismatch term rather than with random noise.
+Measured with current controlled 2× CLV data: 40 sessions × 40 points give weighted
+RMS **0.011–0.016 mm** (best 0.0107 mm); a 60-point fixed session reaches **0.00833 mm**.
+The best geometry agreement with the community preset is inner +0.0003 mm / outer
++0.0097 mm (one disc); the preset is not an actual photo measurement of that disc.
+The old `rms = 0.02 mm` figure is historical, from uncontrolled-speed data.
 
 ## 13. Assumptions and failure modes
 

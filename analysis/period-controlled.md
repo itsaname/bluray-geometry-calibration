@@ -2,7 +2,7 @@
 
 > **Historical analysis (pre-2026-12-10 audit).** Results and RMS definitions in this
 > note predate the controlled 2x CLV / paired-mode audit. Do not quote a single RMS
-> without checking weighting and speed mode; see `docs/AUDIT-2026-12-10.md`.
+> without checking weighting and speed mode; see `README.md` (current results) and `docs/AUDIT-2026-12-10.md`.
 
 
 同一段带（start-frac 0.25、50k 扇区、chunk 32），用 `--fixed-period-ms` 指定周期并

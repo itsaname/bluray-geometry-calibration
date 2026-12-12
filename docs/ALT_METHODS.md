@@ -2,7 +2,11 @@
 
 > **Audit note (2026-12-10).** Mode-sensitive examples in this document were collected
 > before read-speed control. On the reference BD-RE, force `--speed 9000` (2x CLV) and
-> do not reuse a period state or prior measured in CAV. See `AUDIT-2026-12-10.md`.
+> do not reuse a period state or prior measured in CAV.
+
+> **Current canonical results (2026-12-12).** 40 sessions × 40 points: weighted RMS
+> 0.011–0.016 mm, best 0.0107 mm; 60-point fixed best 0.00833 mm. Absolute scale
+> ambiguity remains ~0.55 %. See `README.md` and `docs/AUDIT-2026-12-10.md`.
 
 
 本文记录在“线性读时序已接近信息极限”之后，评估并实现的几条补充路线：连续带扫描、双速/双会话差分、MID 与多盘统计、MMC 侦察，以及数轨级测量（donor pickup）的可行性设计。
@@ -20,7 +24,7 @@ N_turns = L·N / (π(ri+ro)) ≈ 1.06×10⁵ 圈
 - 当前 0.02 mm ≈ **26 圈**；
 - 0.1% 的尺度误差 ≈ 36 圈。
 
-所以“半径和照片预设差 0.02 mm”并不等于“刻出来不歪”。后续验收应同时看 **winding 残差（圈）**，而不只是半径。
+所以“半径和社区 preset（非实际照片测量）差 0.02 mm”并不等于“刻出来不歪”。后续验收应同时看 **winding 残差（圈）**，而不只是半径。
 
 ## 1. 连续带扫描（已实现：`band`；默认流程见 `docs/WORKFLOW.md`）
 

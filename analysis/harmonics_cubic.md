@@ -1,5 +1,9 @@
 # High-order harmonics: what they do and do not contain
 
+> **Historical analysis note.** Results predate the controlled 40-session 2× CLV
+> study. Current results: 40 sessions × 40 points weighted RMS 0.011–0.016 mm,
+> best 0.0107 mm; see `README.md` and `docs/AUDIT-2026-12-10.md`.
+
 ## Measurement
 
 `harmonics --drive E: --radii 26,...,57 --count 64` measures the normalized

@@ -143,6 +143,7 @@ internal static class Program
     double periodPrior = 0;
     double minFrac = 0.02;
     bool allowPeriodRecovery = false;
+    bool strictSpacingVote = false;
     string? periodLog = null;
     double pointTimeout = 0;
     int chunkPoints = 0;
@@ -163,6 +164,7 @@ internal static class Program
             case "--period-prior" when i + 1 < args.Length: periodPrior = double.Parse(args[++i], CultureInfo.InvariantCulture); break;
             case "--min-frac" when i + 1 < args.Length: minFrac = double.Parse(args[++i], CultureInfo.InvariantCulture); break;
             case "--allow-period-recovery": allowPeriodRecovery = true; break;
+            case "--strict-spacing-vote": strictSpacingVote = true; break;
             case "--period-log" when i + 1 < args.Length: periodLog = args[++i]; break;
             case "--point-timeout" when i + 1 < args.Length: pointTimeout = double.Parse(args[++i], CultureInfo.InvariantCulture); break;
             case "--chunk-points" when i + 1 < args.Length: chunkPoints = int.Parse(args[++i]); break;
@@ -221,7 +223,7 @@ internal static class Program
             };
         }
         var result = SlopeCalibration.Run(reader, profile, points, angles, reps, maxFraction, delayMs, exclude, multiSpacing, log,
-                angleMode: angleMode, angleSeed: angleSeed, periodPriorMsPerMm: periodPrior, minFraction: minFrac, allowPeriodRecovery: allowPeriodRecovery,
+                angleMode: angleMode, angleSeed: angleSeed, periodPriorMsPerMm: periodPrior, minFraction: minFrac, allowPeriodRecovery: allowPeriodRecovery, strictSpacingVote: strictSpacingVote,
                 pointTimeoutSeconds: pointTimeout, chunkPoints: chunkPoints, cooldownSeconds: cooldown);
         if (cubic) result = SlopeCalibration.FitPoints(result.Points, profile, cubic: true);
         if (periodLog is not null)

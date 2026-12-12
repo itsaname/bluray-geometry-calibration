@@ -2,7 +2,11 @@
 
 > **Audit note (2026-12-10).** Mode-sensitive examples in this document were collected
 > before read-speed control. On the reference BD-RE, force `--speed 9000` (2x CLV) and
-> do not reuse a period state or prior measured in CAV. See `AUDIT-2026-12-10.md`.
+> do not reuse a period state or prior measured in CAV.
+
+> **Current canonical results (2026-12-12).** 40 sessions × 40 points: weighted RMS
+> 0.011–0.016 mm, best 0.0107 mm; 60-point fixed best 0.00833 mm. Absolute scale
+> ambiguity remains ~0.55 %. See `README.md` and `docs/AUDIT-2026-12-10.md`.
 
 
 [English](DERIVATION.md) | **简体中文**
@@ -315,9 +319,10 @@ SectorBits_nominal = pi*(r_o^2 - r_i^2) / (p_nominal * bit * N)         (25)
 | ZCLV 换区完成偏移 | 由 10% 周期门限和 Theil–Sen 缓解 |
 | 恒定螺距模型与真实螺距 | 端点处最多 0.04 mm |
 
-实测：加权拟合 `rms = 0.02 mm`，端点重复性 `0.01–0.02 mm`，60 点 / 6 角度下与社区照片预设
-的一致性 `≤ 0.02 mm`。增加到 120–128 点会降低残差，但内半径偏移 +0.03…0.04 mm，这与模型
-失配项一致，而不是随机噪声。
+实测（当前受控 2× CLV）：40 个 session × 40 点加权 RMS **0.011–0.016 mm**（最好 0.0107 mm）；
+60 点 fixed 最好 **0.00833 mm**。与社区 preset 的最好几何一致为 inner +0.0003 mm /
+outer +0.0097 mm（单张盘）；该 preset 不是这张盘的实际照片测量。旧的 `rms = 0.02 mm`
+是未控制速度时代的历史数字。
 
 ## 13. 假设与失效模式
 

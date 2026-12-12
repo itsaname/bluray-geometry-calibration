@@ -2,7 +2,7 @@
 
 > **Historical analysis (pre-2026-12-10 audit).** Results and RMS definitions in this
 > note predate the controlled 2x CLV / paired-mode audit. Do not quote a single RMS
-> without checking weighting and speed mode; see `docs/AUDIT-2026-12-10.md`.
+> without checking weighting and speed mode; see `README.md` (current results) and `docs/AUDIT-2026-12-10.md`.
 
 
 同一盘（43614 B）、同一组 3 段 × 50k 扇区带，只改 band 的半径模型或周期。数据：

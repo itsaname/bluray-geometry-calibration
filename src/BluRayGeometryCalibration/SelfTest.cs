@@ -58,6 +58,47 @@ public static class SelfTest
             fastTimes, fastDiffs, expectedTheta);
         Check("fast period alias resolved", Math.Abs(fastResolved - 5_100_000) / 5_100_000 < 0.02);
 
+        // Explicit narrow-pulse train: all completions cluster near one phase per
+        // revolution, so P/8 is highly coherent. The default path must drop it; the
+        // recovery path with an independent period prior may select P.
+        const double narrowP = 10_000_000;
+        var narrowRandom = new Random(777);
+        var narrowTimes = Enumerable.Range(0, 24)
+            .Select(k => 500_000_000.0 + k * narrowP + (narrowRandom.NextDouble() - 0.5) * 0.01 * narrowP).ToList();
+        var narrowDiffs = Enumerable.Range(0, 24)
+            .Select(k => (1.1 / (2 * Math.PI) + k) * narrowP).ToList();
+        double narrowStrict = SlopeCalibration.ChoosePeriod(narrowP / 8, 0.999, narrowTimes, narrowDiffs, 1.1,
+            expectedPeriodMs: narrowP / 1e6);
+        double narrowRecovered = SlopeCalibration.ChoosePeriod(narrowP / 8, 0.999, narrowTimes, narrowDiffs, 1.1,
+            allowRecovery: true, expectedPeriodMs: narrowP / 1e6);
+        Check("narrow pulse strict rejects", double.IsNaN(narrowStrict));
+        Check("narrow pulse recovery", Math.Abs(narrowRecovered - narrowP) / narrowP < 0.01);
+
+        // Monte Carlo for the 8x low-lock recovery path: base period is P/8, the true
+        // period is P, and the completion-time differences carry the true theta. The
+        // default path must reject; the recovery path may select P but should not select
+        // an unrelated period.
+        int recovered = 0, falseRecovery = 0, rejectedStrict = 0;
+        var mcRandom = new Random(12345);
+        const double trueP = 10_000_000;
+        for (int trial = 0; trial < 200; trial++)
+        {
+            double theta = 0.2 + mcRandom.NextDouble() * 2.6;
+            var mcTimes = Enumerable.Range(0, 16)
+                .Select(k => 500_000_000.0 + k * trueP + (mcRandom.NextDouble() - 0.5) * 0.002 * trueP).ToList();
+            var mcDiffs = Enumerable.Range(0, 16)
+                .Select(k => (theta / (2 * Math.PI) + k) * trueP + (mcRandom.NextDouble() - 0.5) * 0.002 * trueP).ToList();
+            double strictMc = SlopeCalibration.ChoosePeriod(trueP / 8, 0.999, mcTimes, mcDiffs, theta, expectedPeriodMs: trueP / 1e6);
+            if (double.IsNaN(strictMc)) rejectedStrict++;
+            double got = SlopeCalibration.ChoosePeriod(trueP / 8, 0.999, mcTimes, mcDiffs, theta, allowRecovery: true, expectedPeriodMs: trueP / 1e6);
+            if (Math.Abs(got - trueP) / trueP < 0.01) recovered++;
+            else if (double.IsFinite(got)) falseRecovery++;
+        }
+        Check("8x recovery strict rejects", rejectedStrict == 200);
+        Console.WriteLine($"8x recovery: recovered={recovered}/200 false={falseRecovery} strictRejected={rejectedStrict}");
+        Check("8x recovery rate", recovered >= 190);
+        Check("8x false recovery", falseRecovery <= 5);
+
         // Spiral endpoints and monotonicity.
         var spiral = SpiralGeometry.Create(24, 58, 27_000, 0, 0, 0);
         Check("spiral inner", Math.Abs(spiral.RadiusAtArcLength(0) - 24) < 1e-9);

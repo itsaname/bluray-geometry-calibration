@@ -2,10 +2,10 @@
 
 > **Historical analysis (pre-2026-12-10 audit).** Results and RMS definitions in this
 > note predate the controlled 2x CLV / paired-mode audit. Do not quote a single RMS
-> without checking weighting and speed mode; see `docs/AUDIT-2026-12-10.md`.
+> without checking weighting and speed mode; see `README.md` (current results) and `docs/AUDIT-2026-12-10.md`.
 
 
-参考值：Verbatim BD-RE 43614 照片标定预设 **23.987216 / 57.988779 mm**。
+参考值：Verbatim BD-RE 43614 社区 preset（非实际照片测量） **23.987216 / 57.988779 mm**。
 误差一律相对该参考；64099 只作 BD-R 补充测试，单独列出。
 
 ## 43614 盘 B 的点数-角度组合
